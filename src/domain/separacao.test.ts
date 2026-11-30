@@ -56,8 +56,8 @@ describe("peso do Winthor", () => {
 describe("totais e custo", () => {
   const linhas = [L({ linhas: 10, caixas: 20, kg: 1000, usuario: 7 }), L({ dia: "2026-10-02", linhas: 30, kg: 3000 })];
   const dias = [
-    { dia: "2026-10-01", pedidos: 5, clientes: 4, cargas: 1, mapas: 2 },
-    { dia: "2026-10-02", pedidos: 15, clientes: 10, cargas: 2, mapas: 3 },
+    { dia: "2026-10-01", pedidos: 5, clientes: 4, cargas: 1, mapas: 2, valor: 1000 },
+    { dia: "2026-10-02", pedidos: 15, clientes: 10, cargas: 2, mapas: 3, valor: 3000 },
   ];
   const res = resolverTurnos(linhas, [], [], new Map()).linhas;
   it("soma linhas/kg das linhas e pedidos/clientes dos distintos do dia", () => {

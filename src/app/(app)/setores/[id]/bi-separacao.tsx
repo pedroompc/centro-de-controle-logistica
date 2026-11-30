@@ -360,28 +360,35 @@ function VisaoCusto({ dados, dia }: { dados: DadosBISeparacao; dia: string | nul
 // --- PRODUÇÃO -----------------------------------------------------------------
 
 const SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-type MedidaProd = "linhas" | "pedidos" | "kg";
-const ROT_PROD: Record<MedidaProd, string> = { linhas: "Endereços", pedidos: "Pedidos", kg: "Toneladas" };
+type MedidaProd = "linhas" | "pedidos" | "kg" | "valor";
+const ROT_PROD: Record<MedidaProd, string> = { linhas: "Endereços", pedidos: "Pedidos", kg: "Toneladas", valor: "Receita" };
+type ProdDia = { linhas: number; kg: number; pedidos: number; valor: number };
+// R$ curto para caber na célula do calendário: "R$ 3,50 mi", "R$ 894 mil".
+const reaisCurto = (v: number) =>
+  Math.abs(v) >= 1e6
+    ? `R$ ${(v / 1e6).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} mi`
+    : Math.abs(v) >= 1e3 ? `R$ ${n0(v / 1e3)} mil` : `R$ ${n0(v)}`;
 
 function VisaoProducao({ dados, p, dia, onDia }: { dados: DadosBISeparacao; p: ProducaoBI; dia: string | null; onDia: (d: string | null) => void }) {
   const [medida, setMedida] = useState<MedidaProd>("linhas");
   const r = totaisProducao(p.linhas, p.dias, dia);
   if (p.dias.length === 0) return <Vazio>Nenhum mapa conferido no período.</Vazio>;
-  const porDia = new Map<string, { linhas: number; kg: number; pedidos: number }>();
+  const porDia = new Map<string, ProdDia>();
   for (const l of p.linhas) {
-    const x = porDia.get(l.dia) ?? { linhas: 0, kg: 0, pedidos: 0 };
+    const x = porDia.get(l.dia) ?? { linhas: 0, kg: 0, pedidos: 0, valor: 0 };
     x.linhas += l.linhas;
     x.kg += l.kg;
     porDia.set(l.dia, x);
   }
   for (const d of p.dias) {
-    const x = porDia.get(d.dia) ?? { linhas: 0, kg: 0, pedidos: 0 };
+    const x = porDia.get(d.dia) ?? { linhas: 0, kg: 0, pedidos: 0, valor: 0 };
     x.pedidos = d.pedidos;
+    x.valor = d.valor;
     porDia.set(d.dia, x);
   }
   const dias = [...porDia.entries()].sort(([a], [b]) => a.localeCompare(b));
-  const valorDe = (x: { linhas: number; kg: number; pedidos: number }) => (medida === "kg" ? x.kg / 1000 : x[medida]);
-  const fmtM = medida === "kg" ? (v: number) => `${n1(v)} t` : n0;
+  const valorDe = (x: ProdDia) => (medida === "kg" ? x.kg / 1000 : x[medida]);
+  const fmtM = medida === "kg" ? (v: number) => `${n1(v)} t` : medida === "valor" ? reaisCurto : n0;
   // Dia da semana pelo dia OPERACIONAL: a noite de sexta fica na sexta.
   const soma = Array(7).fill(0);
   const qtd = Array(7).fill(0);

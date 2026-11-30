@@ -118,10 +118,13 @@ conf AS (
     FROM mapa2
 )`;
 
-// Peso do Winthor de cada mapa: pedidos não cancelados da carga (filiais 1 e 11).
+// Peso e valor do Winthor de cada mapa: pedidos não cancelados da carga (filiais 1 e 11).
+// Valor = PCPEDC.VLATEND (o que foi atendido, já sem corte). A separação vem
+// ANTES da nota (nenhuma carga tem NF no dia em que é separada), então o valor
+// é o do pedido; a nota sai ~3% acima por imposto (ST/IPI).
 const CTE_PESO_WT = `
 peso_wt AS (
-  SELECT mp.MAPA, SUM(NVL(p.TOTPESO, 0)) AS KG
+  SELECT mp.MAPA, SUM(NVL(p.TOTPESO, 0)) AS KG, SUM(NVL(p.VLATEND, 0)) AS VALOR
     FROM mapa mp
     JOIN ${MAPA} m ON m.SEQ_PLANILHA_PK_1195 = mp.MAPA
     JOIN PCPEDC p ON p.NUMCAR = m.CARGA_1195
@@ -160,7 +163,7 @@ SELECT mp.MAPA, ${DIA} AS DIA, MAX(m.TIPO_SEPARACAO_1195) AS TIPO,
 
 export const SQL_PESO_MAPA = `
 WITH ${CTE_MAPA}, ${CTE_PESO_WT}
-SELECT MAPA, KG FROM peso_wt`;
+SELECT MAPA, KG, VALOR FROM peso_wt`;
 
 // Distintos por dia e no mês (linha com DIA nulo = total do mês).
 // Carga de venda balcão (mapa tipo 3) é carga de sistema, não carregamento: fica fora.
@@ -437,6 +440,13 @@ export async function lerSeparacaoHarpia(ini: string, fim: string, { produtosTur
   const ids = [...new Set(lin.map((r) => usu(r.USU)).filter((u): u is number => u !== null))];
   const [descricoes, nomes] = await Promise.all([descricoesProdutos([...new Set([...prods, ...ends].map((r) => num(r.PRODUTO)).filter((c) => c > 0))]), nomesUsuarios(ids)]);
   const total = dias.find((r) => r.DIA == null);
+  // R$ separado por dia: valor da carga de cada mapa no dia operacional do mapa.
+  const diaDoMapa = new Map(maps.map((r) => [num(r.MAPA), String(r.DIA)]));
+  const valorDia = new Map<string, number>();
+  for (const r of pesoWt) {
+    const d = diaDoMapa.get(num(r.MAPA));
+    if (d) valorDia.set(d, (valorDia.get(d) ?? 0) + num(r.VALOR));
+  }
   const endereco = (r: Record<string, unknown>): EnderecoVisitado => {
     const c = String(r.ENDERECO ?? "");
     return {
@@ -453,7 +463,7 @@ export async function lerSeparacaoHarpia(ini: string, fim: string, { produtosTur
     mapas: maps.map((r) => ({ mapa: num(r.MAPA), dia: String(r.DIA), tipo: num(r.TIPO), pedidos: num(r.PEDIDOS), clientes: num(r.CLIENTES) })),
     dias: dias
       .filter((r) => r.DIA != null)
-      .map((r) => ({ dia: String(r.DIA), pedidos: num(r.PEDIDOS), clientes: num(r.CLIENTES), cargas: num(r.CARGAS), mapas: num(r.MAPAS) }))
+      .map((r) => ({ dia: String(r.DIA), pedidos: num(r.PEDIDOS), clientes: num(r.CLIENTES), cargas: num(r.CARGAS), mapas: num(r.MAPAS), valor: valorDia.get(String(r.DIA)) ?? 0 }))
       .sort((a, b) => a.dia.localeCompare(b.dia)),
     totalMes: {
       pedidos: num(total?.PEDIDOS),

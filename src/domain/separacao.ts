@@ -111,6 +111,8 @@ export interface DiaSep {
   clientes: number;
   cargas: number;
   mapas: number;
+  /** R$ dos pedidos das cargas separadas no dia (PCPEDC.VLATEND); venda balcão sem carga fica fora. */
+  valor: number;
 }
 
 export type OrigemErro = "separador" | "conferente" | "sem_origem";
