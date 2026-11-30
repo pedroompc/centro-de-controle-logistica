@@ -524,6 +524,14 @@ function fantasiaDe(p: PedidoConsulta): string | null {
   return f && f.toUpperCase() !== p.cliente.trim().toUpperCase() ? f : null;
 }
 
+// Onde fica o cliente: em Recife o bairro diz mais que a cidade; fora, a cidade.
+function localDe(p: PedidoConsulta): string {
+  const cidade = p.cidade?.trim();
+  const bairro = p.bairro?.trim();
+  const lugar = cidade?.toUpperCase() === "RECIFE" && bairro ? bairro : cidade;
+  return lugar || "—";
+}
+
 // Mesmo limite da rota /pedidos/notas.
 const MAX_IMPRESSAO = 60;
 
@@ -650,9 +658,6 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
     setCabecalho(p);
   };
   const fecharCabecalho = useCallback(() => setCabecalho(null), []);
-  // DANFE / boletos abertos direto da linha (coluna DANFE, como no Flask).
-  const [doc, setDoc] = useState<{ pedido: PedidoConsulta; tipo: Documento } | null>(null);
-  const abrirDoc = (e: React.MouseEvent, pedido: PedidoConsulta, tipo: Documento) => { e.stopPropagation(); setDoc({ pedido, tipo }); };
 
   // Rolagem lateral para quem usa mouse (ver `@/components/rolagem-lateral`):
   // seleção + Pedido + Cliente ficam fixos à esquerda (~400px).
@@ -721,7 +726,6 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
               <th className={`${th} text-left`}>Motorista</th>
               <th className={`${th} text-right`}>Valor total</th>
               <th className={`${th} text-right`}>Peso</th>
-              <th className={`${th} text-center`}>DANFE</th>
               <th className={`${th} text-center`}>Devolução</th>
               <th className={`${th} text-left`}>Observação</th>
               <th className="w-8 py-3 pr-3" aria-label="Detalhes" />
@@ -730,7 +734,7 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
           <tbody>
             {lista.length === 0 ? (
               <tr>
-                <td colSpan={18} className="py-12 text-center text-sm text-slate-400">
+                <td colSpan={17} className="py-12 text-center text-sm text-slate-400">
                   {busca ? `Nenhum pedido para "${busca}".` : "Nenhum pedido para os filtros selecionados."}
                 </td>
               </tr>
@@ -774,7 +778,7 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
                           Cód. <span className="tabular-nums">{p.codcli}</span>{fantasiaDe(p) && <> · {fantasiaDe(p)}</>}
                         </div>
                         <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
-                          <span>{p.cidade ?? "—"}{p.uf ? ` / ${p.uf}` : ""}</span>
+                          <span className="max-w-[140px] truncate" title={[p.bairro, p.cidade, p.uf].filter(Boolean).join(" · ")}>{localDe(p)}{p.uf ? ` / ${p.uf}` : ""}</span>
                           <TipoVenda cond={p.condVenda} />
                         </div>
                       </td>
@@ -798,27 +802,6 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
                       <td className={`${td} text-right font-bold tabular-nums text-slate-800`}>{formatBRL(p.valor)}</td>
                       <td className={`${td} text-right text-xs tabular-nums text-slate-600`}>{formatKg(p.peso)}</td>
                       <td className={`${td} text-center`}>
-                        {p.notaFiscal != null ? (
-                          <div className="flex items-center justify-center gap-1.5">
-                            <span className="inline-flex overflow-hidden rounded bg-amber-100 text-amber-800">
-                              <button type="button" onClick={(e) => abrirDoc(e, p, "danfe")} onDoubleClick={(e) => e.stopPropagation()} title={`Ver o DANFE da NF ${p.notaFiscal}`}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold transition hover:bg-amber-200">
-                                <IconeNota /> NF {p.notaFiscal}
-                              </button>
-                              <BotaoPdf numped={p.numped} notaFiscal={p.notaFiscal} grupo />
-                              <BotaoXml numped={p.numped} notaFiscal={p.notaFiscal} grupo />
-                            </span>
-                            <span className="inline-flex overflow-hidden rounded bg-slate-100 text-slate-700">
-                              <button type="button" onClick={(e) => abrirDoc(e, p, "boletos")} onDoubleClick={(e) => e.stopPropagation()} title={`Boletos da NF ${p.notaFiscal}`}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-semibold transition hover:bg-slate-200">
-                                <IconeBoleto /> Boletos
-                              </button>
-                              <BotaoPdf numped={p.numped} notaFiscal={p.notaFiscal} documento="boletos" grupo />
-                            </span>
-                          </div>
-                        ) : <span className="text-xs text-slate-400">Sem NF</span>}
-                      </td>
-                      <td className={`${td} text-center`}>
                         {p.temDevolucao ? (
                           <span className="inline-block max-w-[180px] truncate rounded bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700"
                             title={`${p.motivoDevolucao ?? "Devolução"}${p.nfOrigemDevolucao ? ` · NF de origem ${p.nfOrigemDevolucao}` : ""}${p.nfDevolucao ? ` · NF de devolução ${p.nfDevolucao}` : ""}`}>
@@ -841,7 +824,7 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
                     </tr>
                     {estaAberto && (
                       <tr className="border-b border-slate-100 bg-slate-50/60">
-                        <td colSpan={18} className="whitespace-normal p-0">
+                        <td colSpan={17} className="whitespace-normal p-0">
                           {/* Detalhe acompanha a área visível, mesmo com a tabela rolada para o lado. */}
                           <div className="sticky left-0" style={larguraVisivel ? { width: larguraVisivel } : undefined}>
                             <Detalhe pedido={p} itens={itens[p.numped]} carregando={carregando === p.numped} onCabecalho={() => setCabecalho(p)} />
@@ -884,7 +867,7 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
                     <TipoVenda cond={p.condVenda} className="shrink-0" />
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500">
-                    <span>{p.cidade ?? "—"}{p.uf ? `/${p.uf}` : ""}</span>
+                    <span>{localDe(p)}{p.uf ? `/${p.uf}` : ""}</span>
                     <span className={corDias(p)}>{p.diasNoSistema} dias</span>
                     {p.rca && <span>RCA: {p.rca}</span>}
                     {p.numcar != null && <span>Carga: {p.numcar}</span>}
@@ -916,15 +899,6 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
       </ul>
 
       {cabecalho && <ModalCabecalho pedido={cabecalho} onFechar={fecharCabecalho} />}
-      {doc && doc.pedido.notaFiscal != null && (
-        <ModalDocumento
-          documento={doc.tipo}
-          numped={doc.pedido.numped}
-          notaFiscal={doc.pedido.notaFiscal}
-          onTrocar={(tipo) => setDoc((d) => (d ? { ...d, tipo } : d))}
-          onFechar={() => setDoc(null)}
-        />
-      )}
 
       {/* Autosoma dos selecionados — barra flutuante no rodapé da tela. */}
       {soma.qtd > 0 && (
