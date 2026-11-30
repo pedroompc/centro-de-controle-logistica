@@ -5,11 +5,11 @@ import type { ResumoFrotaTV } from "../painel-actions";
 import { compararPct } from "@/domain/comparacao";
 import { KpiTV, MiniBarras, inteiro } from "./base";
 
-/** KPI da frota com variação vs mês anterior. `ruimSubir` pinta de rose quando sobe; sem ele fica neutro. */
+/** KPI da frota com variação vs mês anterior. `ruimSubir` pinta de vermelho quando sobe (verde caindo); sem ele fica neutro. */
 function KpiFrota({ label, value, atual, ant, prevLabel, ruimSubir = false, sub }: { label: string; value: string; atual?: number | null; ant?: number | null; prevLabel: string; ruimSubir?: boolean; sub?: string }) {
   // KM total não é bom nem ruim: sem `ruimSubir` a variação fica neutra nos dois sentidos.
   const c = atual == null ? null : compararPct(atual, ant, !ruimSubir);
-  return <KpiTV label={label} value={value} c={c && (ruimSubir ? c : { ...c, positivo: true })} prevLabel={prevLabel} sub={sub} />;
+  return <KpiTV label={label} value={value} c={c && (ruimSubir ? c : { ...c, neutro: true })} prevLabel={prevLabel} sub={sub} />;
 }
 
 export function SecaoFrota({ dados, mesLabel, prevLabel }: { dados: ResumoFrotaTV; mesLabel: string; prevLabel: string }) {

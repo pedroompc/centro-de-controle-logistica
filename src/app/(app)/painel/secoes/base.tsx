@@ -37,9 +37,18 @@ export const inteiro = new Intl.NumberFormat("pt-BR");
 export interface KpiDelta {
   texto: string; // ex.: "+8,2% vs Ago"
   subindo: boolean; // direção da seta
-  positivo: boolean; // essa direção é boa? (cor: neutro se sim, rose se não)
-  // Exceção pedida pelo Pedro: devolução caindo fica verde (não neutra) na TV.
-  verdeSeBom?: boolean;
+  positivo: boolean; // essa direção é boa? (verde se sim, vermelho se não)
+  neutro?: boolean; // nem bom nem ruim (ex.: KM rodado): fica branco
+}
+
+/**
+ * Cor da variação no painel (Pedro, 30/11/2026): melhor que o mês passado =
+ * verde, pior = vermelho. Neutro, ou variação que arredondou para zero, fica
+ * branco — "0,0%" não é melhora nem piora.
+ */
+export function corVariacao(c: { texto: string; positivo: boolean; neutro?: boolean }): string {
+  if (c.neutro || !/[1-9]/.test(c.texto)) return "text-white/70";
+  return c.positivo ? "text-emerald-300" : "text-rose-300";
 }
 
 export function Kpi({
@@ -69,7 +78,7 @@ export function Kpi({
         <ValorVivo valor={numeroDoTexto(value)} texto={value} formatarDelta={(d) => deltaNoFormato(value, d)} />
       </div>
       {delta ? (
-        <div className={`mt-2 flex items-center gap-1 text-sm font-bold tabular-nums ${delta.positivo ? (delta.verdeSeBom ? "text-emerald-300" : "text-white/70") : "text-rose-300"}`}>
+        <div className={`mt-2 flex items-center gap-1 text-sm font-bold tabular-nums ${corVariacao(delta)}`}>
           <span>{delta.subindo ? "▲" : "▼"}</span>
           <span>{delta.texto}</span>
         </div>
@@ -214,15 +223,15 @@ export function MiniBarras({
 
 /**
  * KPI do painel escuro com valor âmbar e a variação vs mês anterior embaixo
- * (regra única de `@/domain/comparacao`): direção ruim em rose, boa neutra.
+ * (regra única de `@/domain/comparacao`): melhor verde, pior vermelho, neutro branco.
  */
-export function KpiTV({ label, value, c, prevLabel, sub }: { label: string; value: string; c: Comparacao | null; prevLabel: string; sub?: string }) {
+export function KpiTV({ label, value, c, prevLabel, sub }: { label: string; value: string; c: (Comparacao & { neutro?: boolean }) | null; prevLabel: string; sub?: string }) {
   return (
     <div className="@container rounded-2xl bg-white/[0.06] px-5 py-4 ring-1 ring-white/10">
       <div className="text-[0.7rem] font-semibold uppercase tracking-[0.16em] text-white/45">{label}</div>
       <div className="mt-1 font-[family-name:var(--font-sora)] text-[clamp(1.25rem,9cqi,2.25rem)] font-extrabold leading-none tabular-nums whitespace-nowrap text-amber-300">{value}</div>
       {c ? (
-        <div className={`mt-2 flex items-center gap-1 text-sm font-bold tabular-nums ${c.positivo ? "text-white/75" : "text-rose-300"}`}>
+        <div className={`mt-2 flex items-center gap-1 text-sm font-bold tabular-nums ${corVariacao(c)}`}>
           <span>{c.subindo ? "▲" : "▼"}</span>
           <span>{c.texto}</span>
           <span className="font-normal text-white/35">vs {prevLabel}</span>

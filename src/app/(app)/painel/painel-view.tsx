@@ -57,13 +57,12 @@ const inteiro = new Intl.NumberFormat("pt-BR");
 
 // Variação vs mês anterior no rodapé dos KPIs do cabeçalho — regra única de
 // `@/domain/comparacao`. Taxa compara % com % (diferença direta, sem "p.p.":
-// confunde na TV). `verdeSeBom` só na devolução (exceção pedida para a TV).
+// confunde na TV). Cor: melhor verde, pior vermelho (`corVariacao`).
 function deltaPct(atual: number, ant: number | undefined, maiorEhBom: boolean, prevLabel: string) {
   return comRotulo(compararPct(atual, ant, maiorEhBom), prevLabel) ?? undefined;
 }
-function deltaTaxa(atualFrac: number, antFrac: number | undefined, maiorEhBom: boolean, prevLabel: string, verdeSeBom = false) {
-  const c = comRotulo(compararTaxa(atualFrac, antFrac, maiorEhBom, { pp: false }), prevLabel);
-  return c ? { ...c, verdeSeBom } : undefined;
+function deltaTaxa(atualFrac: number, antFrac: number | undefined, maiorEhBom: boolean, prevLabel: string) {
+  return comRotulo(compararTaxa(atualFrac, antFrac, maiorEhBom, { pp: false }), prevLabel) ?? undefined;
 }
 
 // Taxa de devolução: vermelha subindo, verde caindo (exceção à regra "verde só
@@ -449,14 +448,14 @@ export default function PainelView({
           <Kpi
             label="Taxa de devolução"
             value={dev.disponivel ? formatPercent(dev.taxaValor) : "—"}
-            delta={dev.disponivel ? deltaTaxa(dev.taxaValor, antOk?.taxaValor, false, prevLabel, true) : undefined}
+            delta={dev.disponivel ? deltaTaxa(dev.taxaValor, antOk?.taxaValor, false, prevLabel) : undefined}
             detalhe={dev.disponivel ? `${formatKg(dev.pesoDevolucao)} devolvidos` : undefined}
             tone={tomDevolucao(dev.taxaValor, antOk?.taxaValor)}
           />
           <Kpi
             label="Devolução logística"
             value={dev.disponivel ? formatPercent(dev.taxaLogistica) : "—"}
-            delta={dev.disponivel ? deltaTaxa(dev.taxaLogistica, antOk?.taxaLogistica, false, prevLabel, true) : undefined}
+            delta={dev.disponivel ? deltaTaxa(dev.taxaLogistica, antOk?.taxaLogistica, false, prevLabel) : undefined}
             hint="só motivos logísticos"
             tone={tomDevolucao(dev.taxaLogistica, antOk?.taxaLogistica)}
           />
