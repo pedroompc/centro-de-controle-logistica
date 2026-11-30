@@ -12,6 +12,8 @@ import { formatarFoneBR, linkWhatsApp } from "@/domain/whatsapp";
 import { carregarItensPedido } from "./actions";
 import { salvarDanfePdf, salvarBoletosPdf, salvarBoletosPdfPedidos } from "./salvar-pdf";
 import { baixarXmls, MAX_XML } from "./baixar-xml";
+import { imprimirRelatorio } from "@/lib/imprimir-relatorio";
+import { relatorioPedidosSelecionados } from "@/domain/pedidos-relatorio";
 
 function fmtData(iso: string | null): string {
   if (!iso) return "—";
@@ -384,10 +386,11 @@ function Detalhe({ pedido, itens, carregando, onCabecalho }: {
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); setDocumento("danfe"); }}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#181d55] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#10143f]"
+            title={`Ver o DANFE da NF ${pedido.notaFiscal}`}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#181d55] px-3 py-1.5 text-xs font-semibold tabular-nums text-white transition hover:bg-[#10143f]"
           >
             <IconeNota />
-            Ver DANFE
+            {pedido.notaFiscal}
           </button>
           <BotaoPdf numped={pedido.numped} notaFiscal={pedido.notaFiscal} grande />
           <BotaoXml numped={pedido.numped} notaFiscal={pedido.notaFiscal} grande />
@@ -572,6 +575,12 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
       return;
     }
     window.open(`/pedidos/notas?p=${soma.comNota.join(",")}&imprimir=1`, "_blank");
+  };
+
+  // Tabela dos pedidos selecionados (todos, com ou sem nota) pronta para
+  // imprimir ou salvar em PDF, na ordem em que aparecem na consulta.
+  const imprimirTabela = () => {
+    imprimirRelatorio(relatorioPedidosSelecionados(pedidos.filter((p) => selecionados.has(p.numped)), new Date()));
   };
 
   // XML das notas selecionadas: uma → .xml; várias → .zip.
@@ -950,6 +959,17 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
                 {gerandoBoletos ? "Gerando PDF…" : `Boletos de ${soma.comNota.length} notas`}
               </button>
             )}
+            <button
+              type="button"
+              onClick={imprimirTabela}
+              title="Imprime (ou salva em PDF) a tabela dos pedidos selecionados, com cliente, carga, NF, peso, valor e os totais"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1 text-xs font-bold text-[#141a4d] transition hover:bg-slate-100"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" />
+              </svg>
+              Imprimir tabela
+            </button>
             <button
               type="button"
               onClick={() => setSelecionados(new Set())}
