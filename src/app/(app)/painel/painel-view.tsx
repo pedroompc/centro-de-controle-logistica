@@ -443,7 +443,18 @@ export default function PainelView({
         ) : (
         <div className={`mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3 ${admin ? "xl:grid-cols-7" : "xl:grid-cols-6"}`}>
           <Kpi label="Clientes positivados" value={dev.disponivel ? inteiro.format(dev.positivados) : "—"} delta={dev.disponivel ? deltaPct(dev.positivados, antOk?.positivados, true, prevLabel) : undefined} />
-          <Kpi label="Entregas realizadas" value={dev.disponivel ? inteiro.format(dev.atendimentos) : "—"} delta={dev.disponivel ? deltaPct(dev.atendimentos, antOk?.atendimentos, true, prevLabel) : undefined} />
+          {/* Mesma regra do Dashboard: caminhão com motorista; retira/balcão embaixo.
+              Sem a leitura do Winthor volta aos PDVs atendidos (e compara igual com igual). */}
+          {dev.entregas != null ? (
+            <Kpi
+              label="Entregas realizadas"
+              value={inteiro.format(dev.entregas)}
+              delta={antOk?.entregas != null ? deltaPct(dev.entregas, antOk.entregas, true, prevLabel) : undefined}
+              detalhe={dev.retira != null ? `retira / balcão: ${inteiro.format(dev.retira)}` : undefined}
+            />
+          ) : (
+            <Kpi label="Entregas realizadas" value={dev.disponivel ? inteiro.format(dev.atendimentos) : "—"} delta={dev.disponivel ? deltaPct(dev.atendimentos, antOk?.atendimentos, true, prevLabel) : undefined} />
+          )}
           <Kpi label="Peso faturado" value={dev.disponivel ? formatKg(dev.pesoFaturado) : "—"} delta={dev.disponivel ? deltaPct(dev.pesoFaturado, antOk?.pesoFaturado, true, prevLabel) : undefined} />
           <Kpi
             label="Taxa de devolução"

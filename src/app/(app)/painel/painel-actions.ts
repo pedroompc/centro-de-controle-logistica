@@ -13,6 +13,7 @@ import { getNucleoDevolucao, getResumoCoorteFaturamento, getDevolucaoPorBairro }
 import type { BairroDevolucao } from "@/domain/devolucoes-mapa";
 import { getResumoFaturamentoDashboard, getResumoFaturamentoPeriodo } from "@/data/faturamento-mensal";
 import { getPedidosPendentes } from "@/data/pedidos-a-faturar";
+import { lerEntregaRetira } from "@/data/telemetria";
 import { abonadoDoPeriodo, listarReceitasDoMes, listarReceitasDoPeriodo, receitaTotalDoPeriodo, serieReceitasMensais } from "@/data/receitas";
 import { listarTotaisDiariosDoMes, listarTotaisDiariosDoPeriodo } from "@/data/receitas-diario";
 import { listarCarrosDia } from "@/data/carros-dia";
@@ -87,7 +88,12 @@ export interface ResumoDevolucao {
   devolvidas: number;
   emitidas: number;
   positivados: number; // clientes positivados no mês
-  atendimentos: number; // entregas realizadas (clientes atendidos)
+  atendimentos: number; // PDVs atendidos da 111 (entrega + retira)
+  // Entregas realizadas = cliente × dia que saiu de caminhão com motorista, a
+  // mesma regra do card do Dashboard e da Telemetria; retira/balcão à parte.
+  // null = leitura do Winthor falhou (o card volta aos PDVs atendidos).
+  entregas: number | null;
+  retira: number | null;
   porSetor: DevolucaoPorSetor[];
   porMotivo: DevolucaoPorMotivo[];
 }
@@ -108,6 +114,8 @@ const DEV_VAZIO: ResumoDevolucao = {
   emitidas: 0,
   positivados: 0,
   atendimentos: 0,
+  entregas: null,
+  retira: null,
   porSetor: [],
   porMotivo: [],
 };
@@ -135,10 +143,11 @@ async function resumoDevolucaoDe(
   fim: string,
   faturamento: Promise<Awaited<ReturnType<typeof getResumoFaturamentoDashboard>>>,
 ): Promise<ResumoDevolucao> {
-  const [nucleo, coorte, fat] = await Promise.all([
+  const [nucleo, coorte, fat, er] = await Promise.all([
     getNucleoDevolucao(inicio, fim, undefined, undefined, undefined, "faturamento"),
     getResumoCoorteFaturamento(inicio, fim),
     faturamento,
+    lerEntregaRetira(inicio, fim).catch(() => null),
   ]);
   if (!nucleo && !fat) return DEV_VAZIO;
   const total = nucleo?.total ?? coorte?.valor ?? 0;
@@ -164,6 +173,8 @@ async function resumoDevolucaoDe(
     emitidas,
     positivados: fat?.positivados ?? 0,
     atendimentos: fat?.atendimentos ?? 0,
+    entregas: er?.entregas ?? null,
+    retira: er?.retira ?? null,
     porSetor: nucleo?.porSetor ?? [],
     porMotivo: nucleo?.porMotivo ?? [],
   };
