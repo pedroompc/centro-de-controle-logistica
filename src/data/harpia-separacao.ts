@@ -1,7 +1,7 @@
 import { queryWinthor } from "@/lib/oracle/client";
 import { filialIn } from "./filiais";
 import { inicioFimDoMes } from "@/domain/periodo";
-import { CORTE_DIA_OPERACIONAL as C, sqlDiaOperacional, sqlTurnoDaHora, type TurnoSep } from "@/domain/turnos-separacao";
+import { CORTE_DIA_OPERACIONAL as C, configTurno, sqlDiaOperacional, sqlTurnoDaHora, type TurnoSep } from "@/domain/turnos-separacao";
 import { aplicarPesoWinthor, type DiaSep, type ErroSep, type LinhaSep, type MapaSep, type PaginaSep, type ProdutoTurnoSep } from "@/domain/separacao";
 
 /**
@@ -50,6 +50,17 @@ const INICIO_SESSAO = 12;
 // dia operacional anterior e a sessão dele começa na madrugada (→ turno Noite).
 // A turma do dia não bipa de madrugada, então não é afetada (Pedro, 26/11/2026).
 const INICIO_MADRUGADA = 4;
+// Turno HABITUAL do conferente, tirado das bipagens dele no Harpia (30 dias
+// antes do período até o fim dele): quem bipa ≥ 60% das vezes na janela da
+// noite é conferente da Noite. Mapa sem separador conferido por ele é da Noite
+// a qualquer hora — a noite também trabalha de dia em domingo, feriado e
+// Finados, e a hora jogava esses mapas no Dia (Pedro, 30/11/2026). Em out–nov
+// a divisão é nítida: noite 92–98% das bipagens à noite, dia 0–28%.
+// Conferente com pouco histórico (< 200 bipagens) segue a regra da hora.
+const HABITO_DIAS = 30;
+const HABITO_MIN_BIPS = 200;
+const HABITO_PCT_NOITE = 0.6;
+const INICIO_NOITE = configTurno("noite").inicio;
 const sqlHora = (col: string) => `TO_NUMBER(TO_CHAR(${col}, 'HH24'))`;
 const CTE_MAPA = `
 conf AS (
@@ -57,6 +68,14 @@ conf AS (
     FROM ${AVERIG} a
    WHERE a.DTHR_AVERIG_1197 >= TO_DATE(:ini, 'YYYY-MM-DD') + ${C}/24 - 7
      AND a.DTHR_AVERIG_1197 < TO_DATE(:fim, 'YYYY-MM-DD') + 1 + ${INICIO_SESSAO}/24
+), conf_noite AS (
+  SELECT a.USU_AVERIG_1197 AS USU
+    FROM ${AVERIG} a
+   WHERE a.DTHR_AVERIG_1197 >= TO_DATE(:ini, 'YYYY-MM-DD') - ${HABITO_DIAS}
+     AND a.DTHR_AVERIG_1197 < TO_DATE(:fim, 'YYYY-MM-DD') + 1 + ${INICIO_SESSAO}/24
+   GROUP BY a.USU_AVERIG_1197
+  HAVING COUNT(*) >= ${HABITO_MIN_BIPS}
+     AND SUM(CASE WHEN ${sqlTurnoDaHora(sqlHora("a.DTHR_AVERIG_1197"))} = 'noite' THEN 1 ELSE 0 END) >= ${HABITO_PCT_NOITE} * COUNT(*)
 ), sessao AS (
   SELECT USU, ${sqlDiaOperacional("DTHR")} AS DIA, MIN(DTHR) AS INI
     FROM conf
@@ -76,19 +95,27 @@ conf AS (
 ), mapa1 AS (
   SELECT m.MAPA, m.CONF_INI, m.CONF,
          CASE WHEN ${sqlHora("m.CONF_INI")} >= ${C} AND ${sqlHora("m.CONF_INI")} < ${INICIO_SESSAO} THEN md.INI END AS MADRUG_INI,
-         s.INI AS TARDE_INI
+         s.INI AS TARDE_INI,
+         CASE WHEN cn.USU IS NOT NULL THEN 1 ELSE 0 END AS CONF_NOITE
     FROM mapa0 m
     LEFT JOIN sessao s ON s.USU = m.CONF AND s.DIA = ${sqlDiaOperacional("m.CONF_INI")}
     LEFT JOIN madrugada md ON md.USU = m.CONF AND md.DIA = TRUNC(m.CONF_INI)
-), mapa AS (
+    LEFT JOIN conf_noite cn ON cn.USU = m.CONF
+), mapa2 AS (
   SELECT * FROM (
-    SELECT MAPA, CONF_INI, CONF,
+    SELECT MAPA, CONF_INI, CONF, CONF_NOITE,
            ${sqlDiaOperacional("CONF_INI")} - CASE WHEN MADRUG_INI IS NOT NULL THEN 1 ELSE 0 END AS DIA_OP,
            CASE WHEN MADRUG_INI IS NOT NULL THEN MADRUG_INI
                 WHEN ${sqlHora("CONF_INI")} >= ${INICIO_SESSAO} THEN LEAST(NVL(TARDE_INI, CONF_INI), CONF_INI)
                 ELSE CONF_INI END AS SESSAO_INI
       FROM mapa1)
    WHERE DIA_OP BETWEEN TO_DATE(:ini, 'YYYY-MM-DD') AND TO_DATE(:fim, 'YYYY-MM-DD')
+), mapa AS (
+  -- HORA_TURNO: hora que decide o turno do mapa sem separador. Conferente
+  -- habitual da noite → início da noite; os demais → início da sessão.
+  SELECT mapa2.*,
+         CASE WHEN CONF_NOITE = 1 THEN ${INICIO_NOITE} ELSE ${sqlHora("SESSAO_INI")} END AS HORA_TURNO
+    FROM mapa2
 )`;
 
 // Peso do Winthor de cada mapa: pedidos não cancelados da carga (filiais 1 e 11).
@@ -106,7 +133,7 @@ const DIA = `TO_CHAR(mp.DIA_OP, 'YYYY-MM-DD')`;
 const UNIDADES = `(NVL(x.QTD_FATURADA_CX_1196, 0) * NVL(pr.QTUNITCX, 1) + NVL(x.QTD_FATURADA_UN_1196, 0))`;
 // Página com separador: chave (mapa, nº da OS da página) é única na 1236.
 const JOIN_PAGINA = `LEFT JOIN ${PAGINA} pg ON pg.SEQ_PLANILHA_PF_1236 = x.SEQ_PLANILHA_PF_1196 AND pg.N_OS_PAGINA_1236 = x.N_OS_PAGINA_1196 AND pg.USU_SEP_FK_1236 IS NOT NULL`;
-const HORA_REF = `TO_NUMBER(TO_CHAR(NVL(pg.DT_HR_INI_SEP_1236, mp.SESSAO_INI), 'HH24'))`;
+const HORA_REF = `NVL(TO_NUMBER(TO_CHAR(pg.DT_HR_INI_SEP_1236, 'HH24')), mp.HORA_TURNO)`;
 
 export const SQL_LINHAS = `
 WITH ${CTE_MAPA}
@@ -219,16 +246,16 @@ lin AS (
 ), e AS (
   SELECT i.*, mp.DIA_OP,
          CASE WHEN l.N = l.NU AND l.U1 = l.U2 THEN l.U1 END AS USU,
-         CASE WHEN l.N = l.NU AND l.U1 = l.U2 THEN l.PINI ELSE mp.SESSAO_INI END AS REF
+         CASE WHEN l.N = l.NU AND l.U1 = l.U2 THEN ${sqlHora("l.PINI")} ELSE mp.HORA_TURNO END AS HORA
     FROM item i
     JOIN mapa mp ON mp.MAPA = i.MAPA
     LEFT JOIN lin l ON l.MAPA = i.MAPA AND l.MERC = i.MERC AND l.PED = i.PED
 )
 SELECT e.MAPA, TO_CHAR(e.DIA_OP, 'YYYY-MM-DD') AS DIA,
-       e.USU, TO_NUMBER(TO_CHAR(e.REF, 'HH24')) AS HORA, e.ORIGEM,
+       e.USU, e.HORA, e.ORIGEM,
        SUM(e.OCORR) AS OCORR, COUNT(*) AS ITENS, SUM(e.UN) AS UN, SUM(e.FALTA) AS FALTA, SUM(e.SOBRA) AS SOBRA
   FROM e
- GROUP BY e.MAPA, e.DIA_OP, e.USU, TO_NUMBER(TO_CHAR(e.REF, 'HH24')), e.ORIGEM`;
+ GROUP BY e.MAPA, e.DIA_OP, e.USU, e.HORA, e.ORIGEM`;
 
 // ROWNUM (e não FETCH FIRST): o Oracle de produção não aceita a sintaxe ANSI.
 const SQL_PRODUTOS = `
