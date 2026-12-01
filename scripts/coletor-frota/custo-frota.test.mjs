@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { kmDoDia as kmDoDiaApp, KM_MAX_DIA as KM_MAX_APP } from "../../src/domain/frota.ts";
-import { kmDoDia, KM_MAX_DIA, linhasCustoFrota, mesesParaAtualizar, PREFIXO_FROTA } from "./custo-frota.mjs";
+import { dieselEstimadoGps, kmDoDia, KM_MAX_DIA, linhasCustoFrota, mesesParaAtualizar, PREFIXO_FROTA } from "./custo-frota.mjs";
 
 const cadastro = {
   precoDiesel: 7,
@@ -21,9 +21,9 @@ describe("kmDoDia", () => {
   });
 });
 
-describe("linhasCustoFrota", () => {
-  it("diesel = km ÷ km/L do modelo × preço; desgaste e manutenção = valor do mês", () => {
-    const linhas = linhasCustoFrota(
+describe("dieselEstimadoGps", () => {
+  it("km ÷ km/L do modelo × preço; salto de hodômetro descartado", () => {
+    const valor = dieselEstimadoGps(
       [
         h("PDO8543", "2026-11-03", 0, 100_000), // 100 km ÷ 5 = 20 L
         h("RZF6A21", "2026-11-03", null, null, 50), // 50 km (GPS) ÷ 10 = 5 L
@@ -31,21 +31,24 @@ describe("linhasCustoFrota", () => {
       ],
       cadastro,
     );
-    expect(linhas).toEqual([
-      { nome: `${PREFIXO_FROTA}Diesel (estimado)`, tipo: "variavel", valor: 175 }, // 25 L × 7
-      { nome: `${PREFIXO_FROTA}Desgaste`, tipo: "fixo", valor: 1000 },
-      { nome: `${PREFIXO_FROTA}Manutenção`, tipo: "fixo", valor: 2000 },
-    ]);
+    expect(valor).toBe(175); // 25 L × 7
   });
 
   it("ignora placa fora da frota ativa ou sem km/L cadastrado", () => {
-    const [diesel] = linhasCustoFrota([h("RZP3A43", "2026-11-03", 0, 100_000), h("SEMKML", "2026-11-03", 0, 100_000)], cadastro);
-    expect(diesel.valor).toBe(0);
+    expect(dieselEstimadoGps([h("RZP3A43", "2026-11-03", 0, 100_000), h("SEMKML", "2026-11-03", 0, 100_000)], cadastro)).toBe(0);
   });
 
   it("normaliza a placa gravada", () => {
-    const [diesel] = linhasCustoFrota([h("pdo-8543", "2026-11-03", 0, 10_000)], cadastro);
-    expect(diesel.valor).toBe(14); // 10 km ÷ 5 × 7
+    expect(dieselEstimadoGps([h("pdo-8543", "2026-11-03", 0, 10_000)], cadastro)).toBe(14); // 10 km ÷ 5 × 7
+  });
+});
+
+describe("linhasCustoFrota", () => {
+  it("só desgaste e manutenção (o diesel vem do Winthor)", () => {
+    expect(linhasCustoFrota(cadastro)).toEqual([
+      { nome: `${PREFIXO_FROTA}Desgaste`, tipo: "fixo", valor: 1000 },
+      { nome: `${PREFIXO_FROTA}Manutenção`, tipo: "fixo", valor: 2000 },
+    ]);
   });
 });
 

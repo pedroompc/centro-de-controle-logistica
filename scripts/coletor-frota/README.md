@@ -41,11 +41,13 @@ nssm start ColetorFrota
 `node scripts/importar-historico-siga.mjs "<gestao_logistica.db>" > importar-siga.sql`
 e rodar o SQL no SQL Editor do Supabase (é idempotente).
 
-## Custo dos terceirizados (Winthor → custos_mensais)
+## Custos lidos do Winthor (terceiros + combustível → custos_mensais)
 
 A cada hora grava, por mês desde 07/2026, as linhas `Terceiros · Agregados`,
 `Terceiros · Chapa` e `Terceiros · Descarrego`, lidas do contas a pagar (PCLANC) pela data do
-lançamento — regra em `custo-terceiros.mjs`. Precisa das `DB_*` do Winthor no
-`.env.local`. Só esse ciclo: `npm run coletor:frota -- --uma-vez --so=terceiros`.
+lançamento — regra em `custo-terceiros.mjs`. Junto, `Combustível · Diesel`: o diesel
+PAGO (conta 155 da filial 2, DIA LOG), em `custo-combustivel.mjs` — desde 01/12/2026 o
+diesel não é mais estimado pelo GPS; o ciclo da frota grava só desgaste e manutenção. Precisa das `DB_*` do Winthor no
+`.env.local`. Só esse ciclo: `npm run coletor:frota -- --uma-vez --so=winthor`.
 
 O coletor se reinicia sozinho quando o auto-deploy traz um commit novo.

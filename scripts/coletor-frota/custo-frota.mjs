@@ -1,10 +1,10 @@
-// Custo da frota no custo logístico: três linhas automáticas por mês em
+// Custo da frota no custo logístico: duas linhas automáticas por mês em
 // custos_mensais, como as de equipamento ("Equipamento · …"):
-//   Frota · Diesel (estimado)  variável  km do hodômetro ÷ km/L do modelo × preço do litro
 //   Frota · Desgaste           fixo      valor mensal de Custos › Frota
 //   Frota · Manutenção         fixo      valor mensal de Custos › Frota
-// Mesmas fórmulas de src/domain/frota-custo.ts. Diferença: aqui entra todo km da
-// frota ativa (o coletor não lê o Winthor), não só o dos dias com carga.
+// O diesel saiu daqui em 01/12/2026: agora é o PAGO, do Winthor (custo-combustivel.mjs).
+// `dieselEstimadoGps` fica como referência (km do hodômetro ÷ km/L × preço do
+// litro, mesmas fórmulas de src/domain/frota-custo.ts), sem gravar nada.
 import { normalizarPlaca } from "./resumo.mjs";
 
 export const PREFIXO_FROTA = "Frota · ";
@@ -24,11 +24,11 @@ export function kmDoDia(l) {
 const centavos = (v) => Math.round(v * 100) / 100;
 
 /**
- * Linhas do mês a partir do hodômetro diário (frota_hodometro_diario) e do
- * cadastro. Placa fora da frota ativa ou sem km/L não entra no diesel.
- * @param cadastro {precoDiesel, desgasteMensal, manutencaoMensal, kmPorLitro: Map modelo→km/L, modeloDaPlaca: Map placa→modelo}
+ * Diesel estimado pelo GPS (R$): km do hodômetro diário ÷ km/L do modelo × preço
+ * do litro. Placa fora da frota ativa ou sem km/L não entra.
+ * @param cadastro {precoDiesel, kmPorLitro: Map modelo→km/L, modeloDaPlaca: Map placa→modelo}
  */
-export function linhasCustoFrota(hodometro, cadastro) {
+export function dieselEstimadoGps(hodometro, cadastro) {
   let litros = 0;
   for (const l of hodometro) {
     const modelo = cadastro.modeloDaPlaca.get(normalizarPlaca(l.placa));
@@ -37,8 +37,12 @@ export function linhasCustoFrota(hodometro, cadastro) {
     if (!kmL || kmL <= 0 || km === null) continue;
     litros += km / kmL;
   }
+  return centavos(litros * cadastro.precoDiesel);
+}
+
+/** Linhas fixas da frota no mês (valores de Custos › Frota). */
+export function linhasCustoFrota(cadastro) {
   return [
-    { nome: `${PREFIXO_FROTA}Diesel (estimado)`, tipo: "variavel", valor: centavos(litros * cadastro.precoDiesel) },
     { nome: `${PREFIXO_FROTA}Desgaste`, tipo: "fixo", valor: centavos(cadastro.desgasteMensal) },
     { nome: `${PREFIXO_FROTA}Manutenção`, tipo: "fixo", valor: centavos(cadastro.manutencaoMensal) },
   ];

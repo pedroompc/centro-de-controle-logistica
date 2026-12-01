@@ -4,9 +4,9 @@
 //   npm run coletor:frota -- --uma-vez # um ciclo de cada e sai
 //   npm run coletor:frota -- --seco    # não grava nada, só mostra o que gravaria
 //   npm run coletor:frota -- --max-janelas=5  # limita o histórico (teste)
-//   npm run coletor:frota -- --uma-vez --so=terceiros  # só o custo dos terceiros
+//   npm run coletor:frota -- --uma-vez --so=winthor  # só o custo lido do Winthor (terceiros + combustível)
 //
-// Ciclos (o de terceiros lê o contas a pagar do Winthor — precisa das DB_*):
+// Ciclos (o "custo winthor" lê o contas a pagar do Winthor — precisa das DB_*):
 // - posições (a cada 10 min): hodômetro atual de cada rastreador;
 // - histórico (a cada 6 h): eventos desde 01/07/2026 em janelas de 15 dias. Janela
 //   já encerrada é baixada uma vez só (frota_historico_janelas); a em andamento é
@@ -23,6 +23,7 @@ import { veiculos, posicoes, eventosIntervalo, FulltrackErro } from "./fulltrack
 import { leiturasRecentes, resumirHodometroPorDia, kmGpsPorDia, janelasHistorico, normalizarPlaca, soDaFrota } from "./resumo.mjs";
 import { linhasCustoFrota, mesesParaAtualizar, PREFIXO_FROTA } from "./custo-frota.mjs";
 import { SQL_TERCEIROS, linhasCustoTerceiros, mesesDesde, PREFIXO_TERCEIROS } from "./custo-terceiros.mjs";
+import { SQL_COMBUSTIVEL, linhasCustoCombustivel, PREFIXO_COMBUSTIVEL } from "./custo-combustivel.mjs";
 import oracledb from "oracledb";
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -35,7 +36,7 @@ try {
 const args = new Set(process.argv.slice(2));
 const UMA_VEZ = args.has("--uma-vez");
 const SECO = args.has("--seco");
-const SO = process.argv.find((a) => a.startsWith("--so="))?.split("=")[1]; // ex.: --so=terceiros (só esse ciclo)
+const SO = process.argv.find((a) => a.startsWith("--so="))?.split("=")[1]; // ex.: --so=winthor (só esse ciclo)
 const MAX_JANELAS = Number(process.argv.find((a) => a.startsWith("--max-janelas="))?.split("=")[1]) || Infinity;
 const HISTORICO_DESDE = new Date("2026-07-01T03:00:00Z"); // 01/07/2026 00:00 em Recife
 const INTERVALO_POSICOES_MS = 10 * 60_000;
@@ -173,12 +174,9 @@ async function cicloCustoFrota() {
   let mudou = 0;
   const meses = mesesParaAtualizar(CUSTO_DESDE, new Date(), new Set(porMes.keys()));
   for (const mes of meses) {
-    const [a, m] = mes.split("-").map(Number);
-    const fim = `${mes.slice(0, 8)}${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}`;
-    const hod = await lerTudo(() =>
-      dbLeitura.from("frota_hodometro_diario").select("placa, dia, hodometro_min_m, hodometro_max_m, km_gps").gte("dia", mes).lte("dia", fim).order("dia").order("placa"),
-    );
-    const linhas = linhasCustoFrota(hod, cadastro);
+    // Diesel não é mais daqui (vem do Winthor, cicloCustoWinthor): a linha antiga
+    // "Frota · Diesel (estimado)" do mês aberto sai sozinha abaixo, por sobrar.
+    const linhas = linhasCustoFrota(cadastro);
     const atuais = new Map((porMes.get(mes) ?? []).map((r) => [r.nome, r]));
     if (SECO) {
       log(`custo frota ${mes.slice(0, 7)} (seco): ${linhas.map((l) => `${l.nome.slice(PREFIXO_FROTA.length)} ${l.valor}`).join(" · ")}`);
@@ -216,21 +214,28 @@ async function consultarWinthor(sql, binds) {
 }
 
 /**
- * Custo dos terceirizados (ver custo-terceiros.mjs): recalcula TODO mês desde
- * julho a cada ciclo (lançamento atrasado no Winthor corrige o mês dele) e só
- * mexe na linha cujo valor mudou.
+ * Custos lidos do Winthor, recalculados em TODO mês desde julho a cada ciclo
+ * (lançamento atrasado corrige o mês dele); só mexe na linha cujo valor mudou.
+ *  - terceiros (custo-terceiros.mjs): agregados, chapa, descarrego — filiais 1/11
+ *  - combustível (custo-combustivel.mjs): diesel pago — filial 2
  */
-async function cicloCustoTerceiros() {
+async function cicloCustoWinthor() {
   const meses = mesesDesde(CUSTO_DESDE, new Date());
-  const [rows, gravadas] = await Promise.all([
+  const [terceiros, combustivel] = await Promise.all([
     consultarWinthor(SQL_TERCEIROS, { desde: CUSTO_DESDE }),
-    lerTudo(() => dbLeitura.from("custos_mensais").select("id, mes, nome, valor").like("nome", `${PREFIXO_TERCEIROS}%`)),
+    consultarWinthor(SQL_COMBUSTIVEL, { desde: CUSTO_DESDE }),
   ]);
-  const porMes = linhasCustoTerceiros(rows, meses);
+  await reconciliarLinhas("custo terceiros", PREFIXO_TERCEIROS, linhasCustoTerceiros(terceiros, meses), meses.length);
+  await reconciliarLinhas("custo combustível", PREFIXO_COMBUSTIVEL, linhasCustoCombustivel(combustivel, meses), meses.length);
+}
+
+/** Grava em custos_mensais as linhas `porMes` do prefixo; linha do prefixo que sobrar sai. */
+async function reconciliarLinhas(rotulo, prefixo, porMes, nMeses) {
   if (SECO) {
-    for (const [mes, linhas] of porMes) log(`custo terceiros ${mes.slice(0, 7)} (seco): ${linhas.map((l) => `${l.nome.slice(PREFIXO_TERCEIROS.length)} ${l.valor}`).join(" · ")}`);
+    for (const [mes, linhas] of porMes) log(`${rotulo} ${mes.slice(0, 7)} (seco): ${linhas.map((l) => `${l.nome.slice(prefixo.length)} ${l.valor}`).join(" · ")}`);
     return;
   }
+  const gravadas = await lerTudo(() => dbLeitura.from("custos_mensais").select("id, mes, nome, valor").like("nome", `${prefixo}%`));
   const atuais = new Map(gravadas.map((r) => [`${String(r.mes).slice(0, 10)}|${r.nome}`, r]));
   let mudou = 0;
   for (const [mes, linhas] of porMes) {
@@ -242,7 +247,7 @@ async function cicloCustoTerceiros() {
       const { error } = r
         ? await db.from("custos_mensais").update({ valor: l.valor }).eq("id", r.id)
         : await db.from("custos_mensais").insert({ mes, nome: l.nome, tipo: l.tipo, valor: l.valor });
-      if (error) throw new Error(`custo terceiros ${mes}: ${error.message}`);
+      if (error) throw new Error(`${rotulo} ${mes}: ${error.message}`);
       mudou++;
     }
   }
@@ -250,10 +255,10 @@ async function cicloCustoTerceiros() {
   for (const r of atuais.values()) {
     if (String(r.mes) < CUSTO_DESDE) continue;
     const { error } = await db.from("custos_mensais").delete().eq("id", r.id);
-    if (error) throw new Error(`custo terceiros: ${error.message}`);
+    if (error) throw new Error(`${rotulo}: ${error.message}`);
     mudou++;
   }
-  log(`custo terceiros: ${meses.length} mês(es) conferidos, ${mudou} linha(s) alteradas`);
+  log(`${rotulo}: ${nMeses} mês(es) conferidos, ${mudou} linha(s) alteradas`);
 }
 
 async function laco(nome, fn, intervalo) {
@@ -309,6 +314,6 @@ await Promise.all([
   laco("posições", cicloPosicoes, INTERVALO_POSICOES_MS),
   laco("histórico", cicloHistorico, INTERVALO_HISTORICO_MS),
   laco("custo frota", cicloCustoFrota, INTERVALO_HISTORICO_MS),
-  laco("custo terceiros", cicloCustoTerceiros, INTERVALO_TERCEIROS_MS),
+  laco("custo winthor (terceiros + combustível)", cicloCustoWinthor, INTERVALO_TERCEIROS_MS),
 ]);
 log("coletor encerrado");
