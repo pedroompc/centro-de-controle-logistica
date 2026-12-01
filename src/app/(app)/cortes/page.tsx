@@ -5,7 +5,7 @@ import { lerFaltasDigitacao } from "@/data/falta-digitacao";
 import { getResumoFaturamentoPeriodo } from "@/data/faturamento-mensal";
 import {
   resumoCortes, taxaCorte, filtrarCortes, rotuloFiltro, porProdutoDetalhado, serieSemanal, variacaoPct,
-  DIMENSOES_CORTE, type DimensaoCorte, type FiltrosCorte, type GrupoCorte, type ResumoCortes, type ProdutoCortado,
+  DIMENSOES_CORTE, PISO_CORTES, type DimensaoCorte, type FiltrosCorte, type GrupoCorte, type ResumoCortes, type ProdutoCortado,
 } from "@/domain/cortes";
 import { filtrarFaltas, resumoFaltas, FILTROS_FALTA, type GrupoFalta } from "@/domain/falta-digitacao";
 import { formatBRL, formatPercent } from "@/domain/format";
@@ -45,8 +45,8 @@ export default async function CortesPage({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const filtros: FiltrosCorte = {};
   for (const d of DIMENSOES_CORTE) if (typeof sp[d] === "string" && sp[d]) filtros[d] = sp[d];
-  // Período (mês por padrão). Piso = histórico (jul/2026): PCCORTEI de 2025 tem o erro da época.
-  const periodo = lerPeriodo(sp);
+  // Período (mês por padrão). Piso = jan/2026: PCCORTEI de 2025 tem o erro da época.
+  const periodo = lerPeriodo(sp, { piso: PISO_CORTES });
   const pAnt = periodoAnterior(periodo);
   const { de: inicio, ate: fim } = periodo;
   const mesUnico = mesDoPeriodo(periodo);
@@ -107,11 +107,11 @@ export default async function CortesPage({ searchParams }: { searchParams: Promi
           {outrosFiltros.map((d) => <input key={d} type="hidden" name={d} value={filtros[d]} />)}
           <label className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:flex-1 sm:max-w-[240px]">
             <span className={rotuloCampo}>Data inicial</span>
-            <input type="date" name="de" defaultValue={inicio} className={campo} />
+            <input type="date" name="de" defaultValue={inicio} min={PISO_CORTES} className={campo} />
           </label>
           <label className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:flex-1 sm:max-w-[240px]">
             <span className={rotuloCampo}>Data final</span>
-            <input type="date" name="ate" defaultValue={fim} className={campo} />
+            <input type="date" name="ate" defaultValue={fim} min={PISO_CORTES} className={campo} />
           </label>
           <label className="col-span-2 flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:flex-1 sm:max-w-[240px]">
             <span className={rotuloCampo}>Área responsável</span>

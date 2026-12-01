@@ -10,6 +10,13 @@ import { mesesDoPeriodo } from "./periodo";
 
 import { compararPct, compararTaxa, comRotulo, type Comparacao } from "./comparacao";
 
+/**
+ * Primeiro dia que a tela de Cortes deixa escolher. O PCCORTEI de 2025 tem o
+ * erro da época (pico de set–out/2025, na entrada do Harpia); de 2026 em diante
+ * os cortes e o texto do Harpia estão completos.
+ */
+export const PISO_CORTES = "2026-01-01";
+
 export type OrigemCorte = "Separação (Harpia)" | "Winthor";
 
 export interface LinhaCorte {

@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { lerCortes } from "@/data/cortes";
 import { lerFaltasDigitacao } from "@/data/falta-digitacao";
 import { faltasParaCsv, filtrarFaltas } from "@/domain/falta-digitacao";
-import { cortesParaCsv, filtrarCortes, DIMENSOES_CORTE, type FiltrosCorte } from "@/domain/cortes";
+import { cortesParaCsv, filtrarCortes, DIMENSOES_CORTE, PISO_CORTES, type FiltrosCorte } from "@/domain/cortes";
 import { lerPeriodo, mesDoPeriodo } from "@/domain/periodo";
 
 export const runtime = "nodejs";
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 // Protegido pelo proxy.ts (sem sessão vai ao /login).
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
-  const periodo = lerPeriodo({ mes: sp.get("mes") ?? undefined, de: sp.get("de") ?? undefined, ate: sp.get("ate") ?? undefined });
+  const periodo = lerPeriodo({ mes: sp.get("mes") ?? undefined, de: sp.get("de") ?? undefined, ate: sp.get("ate") ?? undefined }, { piso: PISO_CORTES });
   const filtros: FiltrosCorte = {};
   for (const d of DIMENSOES_CORTE) {
     const v = sp.get(d);

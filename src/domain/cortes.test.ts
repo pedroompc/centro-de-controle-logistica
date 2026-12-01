@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { lerMotivo, resumoCortes, taxaCorte, filtrarCortes, rotuloFiltro, cortesParaCsv, variacaoCorte, variacaoTaxaCorte, serieDiaria, serieHoraria, porProdutoDetalhado, cortesParaTV, serieSemanal, variacaoPct, type LinhaCorte } from "./cortes";
+import { lerMotivo, resumoCortes, taxaCorte, filtrarCortes, rotuloFiltro, cortesParaCsv, variacaoCorte, variacaoTaxaCorte, serieDiaria, serieHoraria, porProdutoDetalhado, cortesParaTV, serieSemanal, variacaoPct, PISO_CORTES, type LinhaCorte } from "./cortes";
+import { lerPeriodo } from "./periodo";
 
 describe("lerMotivo", () => {
   it("separa motivo e usuário do texto do Harpia", () => {
@@ -227,5 +228,14 @@ describe("layout Flask: custo, conferente, semanas", () => {
   it("variação %", () => {
     expect(variacaoPct(120, 100)).toBeCloseTo(0.2);
     expect(variacaoPct(5, 0)).toBeNull();
+  });
+});
+
+describe("PISO_CORTES", () => {
+  it("deixa escolher meses de 2026 antes de julho (ex.: maio)", () => {
+    const hoje = new Date(2026, 11, 1);
+    expect(lerPeriodo({ mes: "2026-05" }, { piso: PISO_CORTES, hoje })).toEqual({ de: "2026-05-01", ate: "2026-05-31" });
+    expect(lerPeriodo({ de: "2026-05-01", ate: "2026-05-31" }, { piso: PISO_CORTES, hoje })).toEqual({ de: "2026-05-01", ate: "2026-05-31" });
+    expect(lerPeriodo({ de: "2025-11-01", ate: "2026-02-10" }, { piso: PISO_CORTES, hoje })).toEqual({ de: "2026-01-01", ate: "2026-02-10" });
   });
 });
