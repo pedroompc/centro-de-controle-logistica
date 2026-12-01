@@ -83,10 +83,10 @@ function Conteudo({ base, custoEntrega, custoGalpao, comGalpao }: { base: BaseRe
   const linhas = ratearPorRegiao(base.regioes, custoEntrega, custoGalpao).filter((l) => comGalpao || l.regiao !== "Retira");
   const tot = linhas.reduce(
     (t, l) => ({
-      custo: t.custo + l.custo, entrega: t.entrega + l.custoEntrega, galpao: t.galpao + l.custoGalpao, valor: t.valor + l.valor,
+      custo: t.custo + l.custo, custoEntrega: t.custoEntrega + l.custoEntrega, custoGalpao: t.custoGalpao + l.custoGalpao, valor: t.valor + l.valor,
       entregas: t.entregas + l.entregas, notas: t.notas + l.notas, km: t.km + l.km, kmMedido: t.kmMedido + l.kmMedido,
     }),
-    { custo: 0, entrega: 0, galpao: 0, valor: 0, entregas: 0, notas: 0, km: 0, kmMedido: 0 },
+    { custo: 0, custoEntrega: 0, custoGalpao: 0, valor: 0, entregas: 0, notas: 0, km: 0, kmMedido: 0 },
   );
   const media = fracao(tot.custo, tot.valor);
   const maiorPorCem = Math.max(...linhas.map((l) => (l.valor > 0 ? l.custo / l.valor : 0)));
@@ -100,54 +100,31 @@ function Conteudo({ base, custoEntrega, custoGalpao, comGalpao }: { base: BaseRe
         ))}
       </div>
 
-      {/* Detalhe com todos os números e o total que fecha com o custo do mês */}
+      {/* Detalhe: regiões nas colunas, indicadores nas linhas, Total fechando com o custo do mês */}
       <Card className="mt-4 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1080px] text-left text-sm">
+          <table className="w-full min-w-[960px] text-left text-sm">
             <thead className="border-b border-slate-100 bg-slate-50/70 text-xs uppercase tracking-wider text-slate-500">
               <tr>
-                <th className="px-4 py-3 font-semibold">Região</th>
-                <th className="px-4 py-3 text-right font-semibold" title={comGalpao ? "Entrega + galpão" : "Entrega"}>Custo para atender</th>
-                <th className="px-4 py-3 text-right font-semibold" title="Motoristas, ajudantes e frota, pelo km rodado">Entrega</th>
-                {comGalpao && <th className="px-4 py-3 text-right font-semibold" title="Galpão + galpão administrativo, pelas notas">Galpão</th>}
-                <th className="px-4 py-3 text-right font-semibold" title="Venda líquida (mesma base do faturamento do Início)">Venda</th>
-                <th className="px-4 py-3 text-right font-semibold" title="Custo para atender ÷ venda">Custo a cada R$ 100</th>
-                <th className="px-4 py-3 text-right font-semibold" title="Cliente atendido por dia">Entregas</th>
-                <th className="px-4 py-3 text-right font-semibold">Custo por entrega</th>
-                <th className="px-4 py-3 text-right font-semibold" title="Venda ÷ entregas">Ticket médio</th>
-                <th className="px-4 py-3 text-right font-semibold">Notas</th>
-                <th className="px-4 py-3 text-right font-semibold">KM rodado</th>
+                <th className="px-4 py-3 font-semibold">Indicador</th>
+                {linhas.map((l) => (
+                  <th key={l.regiao} className="px-4 py-3 text-right font-semibold">{NOME[l.regiao]}</th>
+                ))}
+                <th className="bg-slate-100/70 px-4 py-3 text-right font-semibold text-[#141a4d]">Total</th>
               </tr>
             </thead>
             <tbody className="tabular-nums">
-              {linhas.map((l) => (
-                <tr key={l.regiao} className="border-b border-slate-50 last:border-0">
-                  <td className="px-4 py-3 font-medium text-[#141a4d]">{NOME[l.regiao]}</td>
-                  <td className="px-4 py-3 text-right font-semibold text-[#141a4d]">{formatBRL(l.custo)}</td>
-                  <td className="px-4 py-3 text-right text-slate-600">{formatBRL(l.custoEntrega)}</td>
-                  {comGalpao && <td className="px-4 py-3 text-right text-slate-600">{formatBRL(l.custoGalpao)}</td>}
-                  <td className="px-4 py-3 text-right text-slate-600">{formatBRL(l.valor)}</td>
-                  <td className="px-4 py-3 text-right font-semibold text-[#141a4d]">{porCem(l.custo, l.valor)}</td>
-                  <td className="px-4 py-3 text-right text-slate-600">{num(l.entregas)}</td>
-                  <td className="px-4 py-3 text-right text-slate-600">{l.entregas > 0 ? formatBRL(l.custo / l.entregas) : "—"}</td>
-                  <td className="px-4 py-3 text-right text-slate-600">{l.entregas > 0 ? formatBRL(l.valor / l.entregas) : "—"}</td>
-                  <td className="px-4 py-3 text-right text-slate-600">{num(l.notas)}</td>
-                  <td className="px-4 py-3 text-right text-slate-600">{l.km > 0 ? num(l.km) : "—"}</td>
+              {indicadores(comGalpao).map((ind) => (
+                <tr key={ind.rotulo} className="border-b border-slate-50 last:border-0">
+                  <td className={`px-4 py-3 ${ind.destaque ? "font-semibold text-[#141a4d]" : "text-slate-500"}`} title={ind.dica}>{ind.rotulo}</td>
+                  {linhas.map((l) => (
+                    <td key={l.regiao} className={`px-4 py-3 text-right ${ind.destaque ? "font-semibold text-[#141a4d]" : "text-slate-600"}`}>
+                      {ind.valor(l)}
+                    </td>
+                  ))}
+                  <td className="bg-slate-50/60 px-4 py-3 text-right font-semibold text-[#141a4d]">{ind.valor(tot)}</td>
                 </tr>
               ))}
-              <tr className="border-t-2 border-slate-200 bg-slate-50/60 font-semibold text-[#141a4d]">
-                <td className="px-4 py-3">Total</td>
-                <td className="px-4 py-3 text-right">{formatBRL(tot.custo)}</td>
-                <td className="px-4 py-3 text-right">{formatBRL(tot.entrega)}</td>
-                {comGalpao && <td className="px-4 py-3 text-right">{formatBRL(tot.galpao)}</td>}
-                <td className="px-4 py-3 text-right">{formatBRL(tot.valor)}</td>
-                <td className="px-4 py-3 text-right">{porCem(tot.custo, tot.valor)}</td>
-                <td className="px-4 py-3 text-right">{num(tot.entregas)}</td>
-                <td className="px-4 py-3 text-right">{tot.entregas > 0 ? formatBRL(tot.custo / tot.entregas) : "—"}</td>
-                <td className="px-4 py-3 text-right">{tot.entregas > 0 ? formatBRL(tot.valor / tot.entregas) : "—"}</td>
-                <td className="px-4 py-3 text-right">{num(tot.notas)}</td>
-                <td className="px-4 py-3 text-right">{num(tot.km)}</td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -159,6 +136,27 @@ function Conteudo({ base, custoEntrega, custoGalpao, comGalpao }: { base: BaseRe
       </p>
     </>
   );
+}
+
+/** Números de uma coluna da tabela (uma região ou o total). */
+interface Coluna { custo: number; custoEntrega: number; custoGalpao: number; valor: number; entregas: number; notas: number; km: number }
+
+/** Linhas da tabela, na ordem em que o diretor lê: custo → venda → eficiência → volume. */
+function indicadores(comGalpao: boolean): { rotulo: string; dica?: string; destaque?: boolean; valor: (c: Coluna) => string }[] {
+  const dividir = (a: number, b: number, fmt: (v: number) => string) => (b > 0 ? fmt(a / b) : "—");
+  return [
+    { rotulo: "Custo para atender", dica: comGalpao ? "Entrega + galpão" : "Entrega", destaque: true, valor: (c) => formatBRL(c.custo) },
+    { rotulo: "Entrega", dica: "Motoristas, ajudantes e frota, pelo km rodado", valor: (c) => formatBRL(c.custoEntrega) },
+    ...(comGalpao ? [{ rotulo: "Galpão", dica: "Galpão + galpão administrativo, pelas notas", valor: (c: Coluna) => formatBRL(c.custoGalpao) }] : []),
+    { rotulo: "Venda", dica: "Venda líquida (mesma base do faturamento do Início)", valor: (c) => formatBRL(c.valor) },
+    { rotulo: "Custo a cada R$ 100", dica: "Custo para atender ÷ venda × 100", destaque: true, valor: (c) => porCem(c.custo, c.valor) },
+    { rotulo: "KM rodado", dica: "Km dos caminhões no mês (rastreador)", valor: (c) => (c.km > 0 ? num(c.km) : "—") },
+    { rotulo: "Custo por km", dica: "Entrega ÷ km rodado", valor: (c) => dividir(c.custoEntrega, c.km, formatBRL) },
+    { rotulo: "Entregas", dica: "Cliente atendido por dia", valor: (c) => num(c.entregas) },
+    { rotulo: "Custo por entrega", dica: "Custo para atender ÷ entregas", valor: (c) => dividir(c.custo, c.entregas, formatBRL) },
+    { rotulo: "Ticket médio", dica: "Venda ÷ entregas", valor: (c) => dividir(c.valor, c.entregas, formatBRL) },
+    { rotulo: "Notas", valor: (c) => num(c.notas) },
+  ];
 }
 
 function CartaoRegiao({ l, totalCusto, media, maior, comGalpao }: { l: CustoRegiao; totalCusto: number; media: number | null; maior: number; comGalpao: boolean }) {
@@ -197,6 +195,12 @@ function CartaoRegiao({ l, totalCusto, media, maior, comGalpao }: { l: CustoRegi
 
       <dl className="mt-3 space-y-1 text-sm">
         <Linha rotulo="Entrega" valor={formatBRL(l.custoEntrega)} />
+        {l.km > 0 && (
+          <>
+            <Linha rotulo="KM rodado" valor={`${num(l.km)} km`} dica="Km dos caminhões nesta região no mês (rastreador)" />
+            <Linha rotulo="Custo por km" valor={formatBRL(l.custoEntrega / l.km)} dica="Custo da entrega ÷ km rodado" />
+          </>
+        )}
         {comGalpao && <Linha rotulo="Galpão" valor={formatBRL(l.custoGalpao)} />}
         <Linha rotulo="Venda" valor={formatBRL(l.valor)} />
         <Linha rotulo="Custo por entrega" valor={l.entregas > 0 ? formatBRL(l.custo / l.entregas) : "—"} dica="Cliente atendido por dia" />
