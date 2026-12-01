@@ -9,10 +9,11 @@ const HTML2PDF = {
   integrity: "sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc",
 };
 
-// 740 px = largura útil do A4 com 7 mm de margem (196 mm a 96 dpi); 283 mm de altura útil.
-const LARGURA = 740;
-const ALTURA_FOLHA = Math.floor((LARGURA * 283) / 196) - 10;
-const PROPORCAO_FOLHA = 283 / 196;
+// Boletos: 740 px = largura útil do A4 com 7 mm de margem (196 mm a 96 dpi), 283 mm de altura.
+// DANFE: a folha já é o A4 inteiro (595 × 842 pt, com as margens do Winthor desenhadas), sem margem.
+type Layout = { largura: number; margem: number };
+const BOLETO: Layout = { largura: 740, margem: 7 };
+const DANFE: Layout = { largura: (595 * 96) / 72, margem: 0 };
 
 type Ctx = { prop: { canvas: HTMLCanvasElement; pdf?: { addPage(): void } } };
 type Tarefa = {
@@ -37,10 +38,10 @@ function carregarScript(doc: Document): Promise<void> {
   });
 }
 
-function carregarIframe(url: string): Promise<HTMLIFrameElement> {
+function carregarIframe(url: string, largura: number): Promise<HTMLIFrameElement> {
   return new Promise((ok, falha) => {
     const f = document.createElement("iframe");
-    f.style.cssText = `position:fixed;left:-10000px;top:0;width:${LARGURA + 60}px;height:1400px;border:0;`;
+    f.style.cssText = `position:fixed;left:-10000px;top:0;width:${Math.ceil(largura) + 60}px;height:1400px;border:0;`;
     f.setAttribute("aria-hidden", "true");
     f.onload = () => ok(f);
     f.onerror = () => falha(new Error("Não foi possível abrir o documento."));
@@ -56,22 +57,16 @@ async function svgsParaImagem(doc: Document, raiz: HTMLElement) {
       const { width, height } = svg.getBoundingClientRect();
       const img = doc.createElement("img");
       img.style.cssText = `width:${width}px;height:${height}px;display:block;`;
-      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+      // Sem largura/altura próprias o SVG vira imagem de 300×150 e as barras finas somem:
+      // a cópia leva o tamanho na tela × 4 para rasterizar nítido.
+      const copia = svg.cloneNode(true) as SVGSVGElement;
+      copia.setAttribute("width", String(Math.ceil(width * 4)));
+      copia.setAttribute("height", String(Math.ceil(height * 4)));
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copia))}`;
       svg.replaceWith(img);
       return img.decode().catch(() => undefined);
     }),
   );
-}
-
-// DANFE numa folha só: a linha vazia do quadro de produtos encolhe o que passar da altura útil.
-function encolherDanfe(folha: HTMLElement) {
-  folha.style.padding = "0";
-  const vazio = folha.querySelector<HTMLElement>("tr.dnf-vazio");
-  const sobra = folha.offsetHeight - ALTURA_FOLHA;
-  if (vazio && sobra > 0) {
-    const atual = (vazio.firstElementChild as HTMLElement).getBoundingClientRect().height;
-    vazio.style.setProperty("--h", `${Math.max(0, Math.floor(atual - sobra))}px`);
-  }
 }
 
 /**
@@ -80,10 +75,12 @@ function encolherDanfe(folha: HTMLElement) {
  * (a mensagem de erro da rota) vira o erro. Devolve os avisos da página (o que
  * ficou de fora), que não saem no PDF.
  */
-async function salvarPdf({ url, seletor, arquivo, preparar }: {
-  url: string; seletor: string; arquivo: string; preparar?: (folha: HTMLElement) => void;
+async function salvarPdf({ url, seletor, arquivo, layout }: {
+  url: string; seletor: string; arquivo: string; layout: Layout;
 }): Promise<string[]> {
-  const iframe = await carregarIframe(url);
+  const { largura, margem } = layout;
+  const proporcaoFolha = (297 - 2 * margem) / (210 - 2 * margem);
+  const iframe = await carregarIframe(url, largura);
   try {
     const win = iframe.contentWindow as (Window & { html2pdf?: Html2Pdf }) | null;
     const doc = iframe.contentDocument;
@@ -93,21 +90,22 @@ async function salvarPdf({ url, seletor, arquivo, preparar }: {
     await carregarScript(doc);
     if (!win.html2pdf) throw new Error("O gerador de PDF não carregou.");
     await doc.fonts?.ready;
+    // Logo do DANFE e afins: só captura com as imagens já carregadas.
+    await Promise.all([...doc.images].map((img) => (img.complete ? undefined : img.decode().catch(() => undefined))));
 
     for (const folha of folhas) {
-      folha.style.width = `${LARGURA}px`;
+      folha.style.width = `${largura}px`;
       folha.style.margin = "0";
       folha.style.boxShadow = "none";
       folha.style.boxSizing = "border-box";
       await svgsParaImagem(doc, folha);
-      preparar?.(folha);
     }
 
     // Opções criadas DENTRO do iframe: o html2pdf testa `constructor === Array`, que
     // falha com um array da página principal (outra janela) — "Invalid margin array".
     const opcoes = (win as unknown as { JSON: JSON }).JSON.parse(
       JSON.stringify({
-        margin: [7, 7, 7, 7],
+        margin: [margem, margem, margem, margem],
         filename: arquivo,
         image: { type: "jpeg", quality: 0.98 },
         html2canvas: { scale: 2, backgroundColor: "#ffffff", logging: false },
@@ -126,15 +124,15 @@ async function salvarPdf({ url, seletor, arquivo, preparar }: {
           // Mais alta que a folha: ganha faixas brancas nas laterais até a proporção do
           // A4, e o html2pdf reduz para caber numa página só (como no Flask).
           const original = this.prop.canvas;
-          if (original.height > original.width * PROPORCAO_FOLHA) {
-            const largura = Math.ceil(original.height / PROPORCAO_FOLHA) + 2;
+          if (original.height > original.width * proporcaoFolha) {
+            const larguraCanvas = Math.ceil(original.height / proporcaoFolha) + 2;
             const ajustado = document.createElement("canvas");
-            ajustado.width = largura;
+            ajustado.width = larguraCanvas;
             ajustado.height = original.height;
             const ctx = ajustado.getContext("2d")!;
             ctx.fillStyle = "#ffffff";
-            ctx.fillRect(0, 0, largura, original.height);
-            ctx.drawImage(original, Math.floor((largura - original.width) / 2), 0);
+            ctx.fillRect(0, 0, larguraCanvas, original.height);
+            ctx.drawImage(original, Math.floor((larguraCanvas - original.width) / 2), 0);
             this.prop.canvas = ajustado;
           }
           if (i > 0) this.prop.pdf?.addPage();
@@ -157,17 +155,17 @@ async function salvarPdf({ url, seletor, arquivo, preparar }: {
   }
 }
 
-/** DANFE do pedido em NF-<número>.pdf, numa folha A4. */
+/** DANFE do pedido em NF-<número>.pdf, uma folha do Winthor por A4. */
 export async function salvarDanfePdf(numped: number, notaFiscal: number): Promise<void> {
-  await salvarPdf({ url: `/pedidos/${numped}/danfe`, seletor: ".dnf", arquivo: `NF-${notaFiscal}.pdf`, preparar: encolherDanfe });
+  await salvarPdf({ url: `/pedidos/${numped}/danfe`, seletor: ".dnf", arquivo: `NF-${notaFiscal}.pdf`, layout: DANFE });
 }
 
 /** Boletos da NF do pedido em Boletos-NF-<número>.pdf, uma parcela por folha A4. */
 export async function salvarBoletosPdf(numped: number, notaFiscal: number): Promise<void> {
-  await salvarPdf({ url: `/pedidos/${numped}/boletos`, seletor: ".bol", arquivo: `Boletos-NF-${notaFiscal}.pdf` });
+  await salvarPdf({ url: `/pedidos/${numped}/boletos`, seletor: ".bol", arquivo: `Boletos-NF-${notaFiscal}.pdf`, layout: BOLETO });
 }
 
 /** Boletos das NFs de vários pedidos num PDF só, uma parcela por folha. Devolve o que ficou de fora. */
 export function salvarBoletosPdfPedidos(pedidos: number[], arquivo: string): Promise<string[]> {
-  return salvarPdf({ url: `/pedidos/boletos?p=${pedidos.join(",")}`, seletor: ".bol", arquivo });
+  return salvarPdf({ url: `/pedidos/boletos?p=${pedidos.join(",")}`, seletor: ".bol", arquivo, layout: BOLETO });
 }
