@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { carregarRelatorioCustos, type MesRelatorio, type RelatorioCustos } from "@/data/relatorio-custos";
-import { GRUPOS, fracao, juntarMeses, projetarMes, somarMeses, type CustoGruposMes, type GrupoCusto } from "@/domain/custo-grupos";
+import { GRUPOS, ehProjetado, fracao, juntarMeses, projetarMes, somarMeses, type CustoGruposMes, type GrupoCusto } from "@/domain/custo-grupos";
 import { custoLiquido } from "@/domain/receitas-metrics";
 import { formatBRL, formatPercent } from "@/domain/format";
 import { formatMesAno, lerPeriodo } from "@/domain/periodo";
@@ -404,6 +404,14 @@ function TabelaMesAMes({ meses, acum, fatAcum, n, faixa }: { meses: MesRelatorio
                 <th key={m.custo.mes} className="whitespace-nowrap px-4 py-3 text-right font-semibold">
                   {formatMesAno(m.custo.mes)}
                   {!m.fechado && <span className="ml-1.5 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">em aberto</span>}
+                  {m.custo.lancamentos.some((l) => ehProjetado(l.nome)) && (
+                    <span
+                      className="ml-1.5 cursor-help rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+                      title={m.custo.lancamentos.filter((l) => ehProjetado(l.nome)).map((l) => `${l.nome}: ${formatBRL(l.valor)}`).join("\n")}
+                    >
+                      estimado
+                    </span>
+                  )}
                 </th>
               ))}
               {n > 0 && (

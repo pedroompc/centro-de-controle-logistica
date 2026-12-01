@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { custoGruposDoMes, ehAluguelGalpao, fracao, grupoDoLancamento, grupoDoSetor, juntarMeses, projetarMes, somarMeses } from "./custo-grupos";
+import { custoGruposDoMes, ehAluguelGalpao, ehProjetado, fracao, grupoDoLancamento, grupoDoSetor, juntarMeses, projetarMes, somarMeses } from "./custo-grupos";
 
 describe("grupoDoSetor", () => {
   it("separa entrega, administrativo e galpão", () => {
@@ -108,5 +108,14 @@ describe("juntarMeses (relatório com período)", () => {
     expect(j.lancamentos.find((l) => l.nome === "Frota · Diesel")?.valor).toBe(120);
     const pessoas = Object.values(j.grupos).reduce((t, g) => t + g.pessoas, 0);
     expect(pessoas).toBe(12);
+  });
+});
+
+describe("ehProjetado", () => {
+  it("marca só o lançamento projetado, e ele segue na entrega", () => {
+    const nome = "Frota · Diesel (projetado · GPS só de 25 a 31/07, 7 de 31 dias)";
+    expect(ehProjetado(nome)).toBe(true);
+    expect(ehProjetado("Frota · Diesel (estimado)")).toBe(false);
+    expect(grupoDoLancamento(nome)).toBe("entrega");
   });
 });

@@ -41,6 +41,14 @@ export function ehAluguelGalpao(nome: string): boolean {
 }
 
 /**
+ * Lançamento com valor projetado (não medido por inteiro) — ex.: diesel de
+ * jul/2026, com GPS só de 25 a 31/07, levado ao mês cheio pelo ritmo desses dias.
+ */
+export function ehProjetado(nome: string): boolean {
+  return norm(nome).includes("projetad");
+}
+
+/**
  * Grupo de um lançamento de custos_mensais: frota/agregado/combustível e os
  * terceiros do Winthor ("Terceiros · Agregados", "Terceiros · Chapa e
  * descarrego" — chapa/descarrego é despesa da carga na rota) = entrega; o resto
