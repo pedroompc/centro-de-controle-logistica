@@ -443,14 +443,14 @@ function TabelaMesAMes({
   const pessoasDe = (c: CustoGruposMes) => GRUPOS.reduce((t, { chave }) => t + c.grupos[chave].pessoas, 0);
   const fechados = meses.filter((m) => m.fechado);
   const mediaPessoas = n ? fechados.reduce((t, m) => t + pessoasDe(m.custo), 0) / n : 0;
-  // Efetivo = custo mensal cheio da equipe no fim de cada mês (sem fixos, variáveis
+  // Folha salarial = custo mensal cheio da equipe no fim de cada mês (sem fixos, variáveis
   // nem aluguel). Acumulado/média nos mesmos meses fechados das outras linhas.
   const efetivoAcum = meses.filter((m) => m.fechado && m.vendaLiquida !== null).reduce((t, m) => t + m.folhaFimDoMes, 0);
   type Linha = { rotulo: string; mes: (m: MesRelatorio) => string; acum: string; media: string; forte?: boolean; titulo?: (m: MesRelatorio) => string | undefined };
   const linhas: Linha[] = [
     { rotulo: "Funcionários", mes: (m) => pessoasDe(m.custo).toLocaleString("pt-BR"), acum: "—", media: n ? Math.round(mediaPessoas).toLocaleString("pt-BR") : "—" },
     {
-      rotulo: "Efetivo",
+      rotulo: "Folha salarial",
       mes: (m) => formatBRL(m.folhaFimDoMes),
       titulo: () =>
         "Custo mensal cheio de quem estava na empresa no último dia do mês (mês em aberto: hoje), sem fixos, variáveis e aluguel. Quem saiu no meio do mês não entra; quem entrou no meio do mês entra com o mês cheio.",
