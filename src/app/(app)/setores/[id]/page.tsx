@@ -61,12 +61,19 @@ function AbasSetor({ id, ativa, abas }: { id: string; ativa: string; abas: reado
   );
 }
 
+const inputFiltroCls =
+  "rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-300/50";
+
+function normalizarTexto(t: string) {
+  return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
 export default async function SetorDetalhe({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ aba?: string; mes?: string; de?: string; ate?: string }>;
+  searchParams: Promise<{ aba?: string; mes?: string; de?: string; ate?: string; q?: string; status?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -156,6 +163,16 @@ export default async function SetorDetalhe({
   }
 
   const doSetor = funcionarios.filter((f) => f.setorId === id);
+  // Lista abre só com os ativos (afastados/desligados poluem a visão do dia a dia);
+  // ?status=todos mostra todo mundo. Busca por nome ignora acento e caixa.
+  const filtroStatus = sp.status === "todos" || sp.status === "afastado" || sp.status === "desligado" ? sp.status : "ativo";
+  const busca = normalizarTexto(sp.q ?? "");
+  const listados = doSetor.filter((f) => {
+    if (filtroStatus !== "todos" && f.status !== filtroStatus) return false;
+    if (busca && !normalizarTexto(f.nome).includes(busca)) return false;
+    return true;
+  });
+  const vazio = doSetor.length === 0 ? "Nenhum funcionário neste setor." : "Nenhum funcionário com esses filtros.";
   const head = headcountPorStatus(funcionarios, id);
   const { inicio, fim } = inicioFimMesAtual();
   const totalFaltas = faltasNoPeriodo(faltas, doSetor.map((f) => f.id), inicio, fim);
@@ -233,6 +250,27 @@ export default async function SetorDetalhe({
       )}
 
       <Card className="mt-6 overflow-hidden">
+        <form method="get" className="grid grid-cols-2 gap-2 border-b border-slate-100 p-3 sm:flex sm:flex-wrap sm:items-center">
+          <input
+            name="q"
+            defaultValue={sp.q ?? ""}
+            placeholder="Buscar por nome"
+            className={`${inputFiltroCls} col-span-2 sm:min-w-[12rem] sm:flex-1`}
+          />
+          <select name="status" defaultValue={filtroStatus} className={`${inputFiltroCls} w-full sm:w-auto`}>
+            <option value="ativo">Só ativos</option>
+            <option value="afastado">Afastados</option>
+            <option value="desligado">Desligados</option>
+            <option value="todos">Todos os status</option>
+          </select>
+          <button className="rounded-xl bg-[#181d55] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#10143f]">
+            Filtrar
+          </button>
+          <p className="col-span-2 text-xs text-slate-500 sm:ml-auto">
+            {listados.length} de {doSetor.length}
+          </p>
+        </form>
+
         {/* Desktop: tabela */}
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm">
@@ -246,7 +284,7 @@ export default async function SetorDetalhe({
               </tr>
             </thead>
             <tbody>
-              {doSetor.map((f) => (
+              {listados.map((f) => (
                 <tr key={f.id} className="border-b border-slate-50 transition last:border-0 hover:bg-slate-50/60">
                   <td className="px-5 py-3">
                     <Link href={`/funcionarios/${f.id}`} className="font-medium text-[#141a4d] hover:text-amber-600">
@@ -259,9 +297,9 @@ export default async function SetorDetalhe({
                   <td className="px-5 py-3"><StatusBadge status={f.status} /></td>
                 </tr>
               ))}
-              {doSetor.length === 0 && (
+              {listados.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-5 py-8 text-center text-slate-400">Nenhum funcionário neste setor.</td>
+                  <td colSpan={5} className="px-5 py-8 text-center text-slate-400">{vazio}</td>
                 </tr>
               )}
             </tbody>
@@ -270,7 +308,7 @@ export default async function SetorDetalhe({
 
         {/* Mobile: cards */}
         <ul className="divide-y divide-slate-100 md:hidden">
-          {doSetor.map((f) => (
+          {listados.map((f) => (
             <li key={f.id}>
               <Link
                 href={`/funcionarios/${f.id}`}
@@ -287,8 +325,8 @@ export default async function SetorDetalhe({
               </Link>
             </li>
           ))}
-          {doSetor.length === 0 && (
-            <li className="px-4 py-8 text-center text-slate-400">Nenhum funcionário neste setor.</li>
+          {listados.length === 0 && (
+            <li className="px-4 py-8 text-center text-slate-400">{vazio}</li>
           )}
         </ul>
       </Card>
