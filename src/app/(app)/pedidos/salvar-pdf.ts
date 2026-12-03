@@ -10,7 +10,7 @@ const HTML2PDF = {
 };
 
 // Boletos: 740 px = largura útil do A4 com 7 mm de margem (196 mm a 96 dpi), 283 mm de altura.
-// DANFE: a folha já é o A4 inteiro (595 × 842 pt, com as margens do Winthor desenhadas), sem margem.
+// DANFE: a folha já é o A4 inteiro (595 × 842 pt, com as margens desenhadas dentro dela), sem margem.
 type Layout = { largura: number; margem: number };
 const BOLETO: Layout = { largura: 740, margem: 7 };
 const DANFE: Layout = { largura: (595 * 96) / 72, margem: 0 };

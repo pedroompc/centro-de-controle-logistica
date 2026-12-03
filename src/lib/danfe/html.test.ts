@@ -23,19 +23,41 @@ describe("renderDanfeHtml", () => {
   });
 
   it("traz os campos do Winthor no canhoto e a placa do XML", () => {
-    expect(html).toContain(">NUMCAR:</div>");
-    expect(html).toContain(">403183</div>");
-    expect(html).toContain(">718</div>");
+    expect(html).toContain("CARGA 403183 · TRANSAÇÃO 14986120 · CÓD. CLIENTE 28975 · RCA 718 · VOLUMES 15");
     expect(html).toContain("ABC1D23"); // placa do XML tem prioridade sobre a do Winthor
-    expect(html).toContain(">VOLUMES</div>");
-    expect(html).toContain(">15</div>");
+    expect(html).toContain("Nº 002.495.812");
+    expect(html).toContain("SÉRIE 003");
   });
 
-  it("folha única: FL 1 of 1 e FIM DOS PRODUTOS", () => {
+  it("leiaute da NT 2026.010: logo da DIA, CRT e o bloco do IBS/CBS/IS", () => {
+    expect(html).toContain('src="/logo-dia-danfe.png"');
+    expect(html).toContain("3 - REGIME NORMAL");
+    expect(html).toContain("TIPO DE REGIME DE APURAÇÃO DO IBS E DA CBS");
+    expect(html.indexOf("TOTAL DO ICMS / IPI")).toBeLessThan(html.indexOf("TOTAL DO IBS / CBS / IS"));
+    expect(html).toContain(">VALOR DA CBS</div><div class=\"v\">3,06</div>");
+    expect(html).toContain(">VALOR DO IBS UF</div><div class=\"v\">0,49</div>");
+    expect(html).toContain("[cClassTrib 200003]");
+    expect(html).toContain("<span>CBS</span><span>0,36%</span>"); // alíquota efetiva (gRed)
+    expect(html).toContain("<span>CBS</span><span>0,90%</span>");
+    expect(html).toContain("<span>IBS UF</span><span>0,10%</span>");
+    expect(html).toContain("CST 000");
+    expect(html).toContain("LOTE 123");
+  });
+
+  it("quadros facultativos só com dado no XML", () => {
+    expect(html).not.toContain("CÁLCULO DO ISSQN");
+    expect(html).not.toContain("VALOR DO FCP");
+    expect(html).not.toContain("MONOFÁSIC");
+    expect(html).not.toContain("QR CODE");
+    expect(html).toContain("FATURA / DUPLICATAS");
+    expect(html).toContain("TRANSPORTADOR / VOLUMES TRANSPORTADOS");
+    expect(html).toContain("<span>IPI</span>"); // item 1 tem IPITrib
+    expect(html).not.toContain("<span>IS</span>"); // nenhum item tem IS
+  });
+
+  it("folha única: FOLHA 1/1", () => {
     expect(html.match(/<div class="dnf">/g)).toHaveLength(1);
-    expect(html).toContain("FL 1 of 1");
-    expect(html).toContain("FIM DOS PRODUTOS");
-    expect(html).not.toContain("CONTINUA NA PRÓXIMA PÁGINA");
+    expect(html).toContain("FOLHA 1/1");
   });
 
   it("formata documentos, valores e a chave", () => {
@@ -76,25 +98,45 @@ describe("renderDanfesHtml", () => {
   });
 });
 
-describe("folhas do DANFE (como o Winthor)", () => {
-  it("26 itens na 1ª folha e 72 nas seguintes", () => {
-    const n = (q: number) => folhasDeItens(Array.from({ length: q }, (_, i) => i)).map((f) => f.length);
+describe("folhas do DANFE", () => {
+  it("divide os itens pelo que cabe na 1ª folha e nas demais", () => {
+    const n = (q: number) => folhasDeItens(Array.from({ length: q }, (_, i) => i), 12, 30).map((f) => f.length);
     expect(n(0)).toEqual([0]);
-    expect(n(26)).toEqual([26]);
-    expect(n(29)).toEqual([26, 3]); // NF 2532595 do Winthor: 26 + 3
-    expect(n(26 + 72 + 1)).toEqual([26, 72, 1]);
+    expect(n(12)).toEqual([12]);
+    expect(n(13)).toEqual([12, 1]);
+    expect(n(12 + 30 + 1)).toEqual([12, 30, 1]);
   });
 
-  it("nota longa: continua na próxima folha, repete o cabeçalho e numera FL x of N", () => {
+  it("nota longa: repete o cabeçalho, numera FOLHA x/N e o canhoto e os totais ficam só na 1ª", () => {
     const d = parseNfe(XML);
     const longa = { ...d, itens: Array.from({ length: 40 }, (_, i) => ({ ...d.itens[0], codigo: String(1000 + i) })) };
     const html = renderDanfeHtml(longa, wt);
-    expect(html.match(/<div class="dnf">/g)).toHaveLength(2);
-    expect(html).toContain("FL 1 of 2");
-    expect(html).toContain("FL 2 of 2");
-    expect(html).toContain("CONTINUA NA PRÓXIMA PÁGINA");
-    expect(html).toContain("FIM DOS PRODUTOS");
-    expect(html.match(/Identificação do Emitente/g)).toHaveLength(2);
-    expect(html.match(/CÁLCULO DO ISSQN/g)).toHaveLength(1); // totais só na 1ª folha
+    const folhas = html.match(/<div class="dnf">/g)?.length ?? 0;
+    expect(folhas).toBeGreaterThanOrEqual(2);
+    expect(html).toContain(`FOLHA 1/${folhas}`);
+    expect(html).toContain(`FOLHA ${folhas}/${folhas}`);
+    expect(html.match(/CHAVE DE ACESSO/g)).toHaveLength(folhas);
+    expect(html.match(/RECEBEMOS DE/g)).toHaveLength(1);
+    expect(html.match(/TOTAL DO IBS \/ CBS \/ IS/g)).toHaveLength(1);
+    for (let i = 0; i < 40; i++) expect(html).toContain(`>${1000 + i} - ARROZ`);
+  });
+});
+
+describe("quadros condicionados (NT 2026.010, item 4.4)", () => {
+  it("QR Code, ISSQN, FCP e monofásicos aparecem quando o XML traz", () => {
+    const d = parseNfe(XML);
+    const cheia = {
+      ...d,
+      qrCode: "https://www.sefaz.pe.gov.br/nfce?p=26260912345678000199550030024958121136106610|2|1",
+      issqn: { valorServicos: "10.00", base: "10.00", valor: "0.50" },
+      totais: { ...d.totais, valorFcp: "1.50" },
+      totaisRtc: { ...d.totaisRtc!, mono: { ibs: "1.00", cbs: "2.00", ibsReten: null, cbsReten: null } },
+    };
+    const html = renderDanfeHtml(cheia, wt);
+    expect(html).toContain(">QR CODE</div>");
+    expect(html.match(/<svg/g)?.length).toBeGreaterThanOrEqual(2); // barras + QR
+    expect(html).toContain("CÁLCULO DO ISSQN");
+    expect(html).toContain(">VALOR DO FCP</div><div class=\"v\">1,50</div>");
+    expect(html).toContain(">VALOR DA CBS MONOFÁSICA</div><div class=\"v\">2,00</div>");
   });
 });

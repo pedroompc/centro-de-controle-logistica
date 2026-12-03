@@ -15,11 +15,34 @@ export interface DanfeEndereco {
   fone: string | null;
 }
 
+// IBS/CBS do item (grupo UB — IBSCBS/gIBSCBS). Alíquotas já na regra da NT
+// 2026.010: a efetiva (gRed/pAliqEfet) quando o grupo de redução vem no XML.
+export interface DanfeItemIbsCbs {
+  cst: string | null;
+  classTrib: string | null;
+  base: string | null;
+  aliqIbsUf: string | null;
+  valorIbsUf: string | null;
+  aliqIbsMun: string | null;
+  valorIbsMun: string | null;
+  aliqCbs: string | null;
+  valorCbs: string | null;
+}
+
+// Imposto Seletivo do item (grupo UB01 — IS).
+export interface DanfeItemIs {
+  base: string | null;
+  aliquota: string | null;
+  valor: string | null;
+}
+
 export interface DanfeItem {
   numero: string;
   codigo: string;
   descricao: string;
+  infAdicional: string | null; // infAdProd
   ncm: string | null;
+  origem: string | null; // orig do ICMS (1º dígito do CST impresso)
   cst: string | null;
   cfop: string | null;
   unidade: string | null;
@@ -32,6 +55,10 @@ export interface DanfeItem {
   aliqIcms: string | null;
   valorIpi: string | null;
   aliqIpi: string | null;
+  baseIpi: string | null;
+  temIpi: boolean; // grupo IPITrib no XML
+  ibsCbs: DanfeItemIbsCbs | null;
+  is: DanfeItemIs | null;
 }
 
 export interface DanfeDuplicata {
@@ -60,6 +87,8 @@ export interface DanfeData {
     fantasia: string | null;
     ie: string | null;
     iest: string | null;
+    im: string | null;
+    crt: string | null; // 1 Simples, 2 Simples excesso, 3 Normal, 4 MEI
     endereco: DanfeEndereco;
   };
   destinatario: {
@@ -82,7 +111,27 @@ export interface DanfeData {
     outras: string | null;
     valorIpi: string | null;
     valorNota: string | null;
+    // Campos condicionados (NT 2026.010, item 4.4)
+    valorFcp: string | null;
+    valorFcpSt: string | null;
+    valorDifal: string | null;
+    valorFcpUfDest: string | null;
+    baseIcmsMono: string | null;
+    valorIcmsMono: string | null;
+    baseIcmsMonoReten: string | null;
+    valorIcmsMonoReten: string | null;
   };
+  // Total do IBS/CBS/IS (grupos W — IBSCBSTot e ISTot); null quando a nota não traz.
+  totaisRtc: {
+    valorCbs: string | null;
+    valorIbsUf: string | null;
+    valorIbsMun: string | null;
+    valorIs: string | null;
+    // gMono (W57): só quando a nota tem monofasia
+    mono: { ibs: string | null; cbs: string | null; ibsReten: string | null; cbsReten: string | null } | null;
+  } | null;
+  issqn: { valorServicos: string | null; base: string | null; valor: string | null } | null;
+  qrCode: string | null;
   transporte: {
     modalidade: string | null; // 0..9 (0 = por conta do emitente, etc.)
     transportadora: { nome: string | null; documento: string | null; ie: string | null; endereco: string | null; municipio: string | null; uf: string | null } | null;
@@ -152,6 +201,10 @@ export function parseNfe(xml: string): DanfeData {
   const emit = get(infNFe, "emit");
   const dest = get(infNFe, "dest");
   const total = get(infNFe, "total.ICMSTot");
+  const totRtc = get(infNFe, "total.IBSCBSTot");
+  const totIs = get(infNFe, "total.ISTot");
+  const mono = get(totRtc, "gMono");
+  const issqn = get(infNFe, "total.ISSQNtot");
   const transp = get(infNFe, "transp");
   const infProt = get(raiz, "nfeProc.protNFe.infProt");
 
@@ -163,11 +216,18 @@ export function parseNfe(xml: string): DanfeData {
     // ICMS/IPI têm um sub-nó variável (ICMS00, ICMS20, IPITrib…); pega o primeiro objeto filho.
     const icmsGrp = icms && typeof icms === "object" ? Object.values(icms as Record<string, unknown>)[0] : undefined;
     const ipiTrib = get(ipi, "IPITrib");
+    const ibscbs = get(d, "imposto.IBSCBS");
+    const g = get(ibscbs, "gIBSCBS");
+    const isGrp = get(d, "imposto.IS");
+    // Alíquota impressa: a efetiva quando há redução (gRed), senão a vigente.
+    const aliq = (grupo: unknown, tag: string) => s(get(grupo, "gRed.pAliqEfet")) ?? s(get(grupo, tag));
     return {
       numero: s(get(d, "@_nItem")) ?? "",
       codigo: s(get(prod, "cProd")) ?? "",
       descricao: s(get(prod, "xProd")) ?? "",
+      infAdicional: s(get(d, "infAdProd")),
       ncm: s(get(prod, "NCM")),
+      origem: s(get(icmsGrp, "orig")),
       cst: s(get(icmsGrp, "CST")) ?? s(get(icmsGrp, "CSOSN")),
       cfop: s(get(prod, "CFOP")),
       unidade: s(get(prod, "uCom")),
@@ -180,6 +240,22 @@ export function parseNfe(xml: string): DanfeData {
       aliqIcms: s(get(icmsGrp, "pICMS")),
       valorIpi: s(get(ipiTrib, "vIPI")),
       aliqIpi: s(get(ipiTrib, "pIPI")),
+      baseIpi: s(get(ipiTrib, "vBC")),
+      temIpi: ipiTrib != null && typeof ipiTrib === "object",
+      ibsCbs: ibscbs
+        ? {
+            cst: s(get(ibscbs, "CST")),
+            classTrib: s(get(ibscbs, "cClassTrib")),
+            base: s(get(g, "vBC")),
+            aliqIbsUf: aliq(get(g, "gIBSUF"), "pIBSUF"),
+            valorIbsUf: s(get(g, "gIBSUF.vIBSUF")),
+            aliqIbsMun: aliq(get(g, "gIBSMun"), "pIBSMun"),
+            valorIbsMun: s(get(g, "gIBSMun.vIBSMun")),
+            aliqCbs: aliq(get(g, "gCBS"), "pCBS"),
+            valorCbs: s(get(g, "gCBS.vCBS")),
+          }
+        : null,
+      is: isGrp ? { base: s(get(isGrp, "vBCIS")), aliquota: s(get(isGrp, "pIS")), valor: s(get(isGrp, "vIS")) } : null,
     };
   });
 
@@ -215,6 +291,8 @@ export function parseNfe(xml: string): DanfeData {
       fantasia: s(get(emit, "xFant")),
       ie: s(get(emit, "IE")),
       iest: s(get(emit, "IEST")),
+      im: s(get(emit, "IM")),
+      crt: s(get(emit, "CRT")),
       endereco: endereco(get(emit, "enderEmit")),
     },
     destinatario: {
@@ -237,7 +315,34 @@ export function parseNfe(xml: string): DanfeData {
       outras: s(get(total, "vOutro")),
       valorIpi: s(get(total, "vIPI")),
       valorNota: s(get(total, "vNF")),
+      valorFcp: s(get(total, "vFCP")),
+      valorFcpSt: s(get(total, "vFCPST")),
+      valorDifal: s(get(total, "vICMSUFDest")),
+      valorFcpUfDest: s(get(total, "vFCPUFDest")),
+      baseIcmsMono: s(get(total, "qBCMono")),
+      valorIcmsMono: s(get(total, "vICMSMono")),
+      baseIcmsMonoReten: s(get(total, "qBCMonoReten")),
+      valorIcmsMonoReten: s(get(total, "vICMSMonoReten")),
     },
+    totaisRtc:
+      totRtc || totIs
+        ? {
+            valorCbs: s(get(totRtc, "gCBS.vCBS")),
+            valorIbsUf: s(get(totRtc, "gIBS.gIBSUF.vIBSUF")),
+            valorIbsMun: s(get(totRtc, "gIBS.gIBSMun.vIBSMun")),
+            valorIs: s(get(totIs, "vIS")),
+            mono: mono
+              ? {
+                  ibs: s(get(mono, "vIBSMono")),
+                  cbs: s(get(mono, "vCBSMono")),
+                  ibsReten: s(get(mono, "vIBSMonoReten")),
+                  cbsReten: s(get(mono, "vCBSMonoReten")),
+                }
+              : null,
+          }
+        : null,
+    issqn: issqn ? { valorServicos: s(get(issqn, "vServ")), base: s(get(issqn, "vBC")), valor: s(get(issqn, "vISS")) } : null,
+    qrCode: s(get(raiz, "nfeProc.NFe.infNFeSupl.qrCode")) ?? s(get(raiz, "NFe.infNFeSupl.qrCode")),
     transporte: {
       modalidade: s(get(transp, "modFrete")),
       transportadora: transportadora

@@ -19,7 +19,7 @@ function erro(status: number, msg: string): Response {
   );
 }
 
-// GET /pedidos/:numped/danfe → DANFE em HTML no layout da nota impressa (Winthor),
+// GET /pedidos/:numped/danfe → DANFE em HTML no leiaute da NT 2026.010 (Reforma Tributária),
 // pronto para imprimir / salvar PDF pelo navegador.
 // Protegido pelo proxy.ts (redireciona ao /login sem sessão).
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ numped: string }> }) {

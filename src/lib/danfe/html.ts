@@ -2,17 +2,25 @@ import { toSVG } from "bwip-js/node";
 import type { DanfeData, DanfeItem } from "@/domain/danfe/parse-nfe";
 import type { DanfeWinthor } from "@/data/danfe";
 
-// DANFE em HTML copiando o layout que o Winthor imprime (ReportBuilder): folha
-// A4 de 595 × 842 pt e cada quadro/texto na MESMA posição, em pt, medida das
-// notas do Winthor (NF 2499092 = 1 folha; NF 2532595 = 2 folhas). Rótulos em
-// Courier New 5pt, valores em Arial 7pt, itens em Arial 6pt.
+// DANFE em HTML no leiaute da NT 2026.010 (DANFE Reforma Tributária), modelo de
+// referência principal — retrato (vertical), A4 de 595 × 842 pt com 18 pt de
+// margem. Novidades da NT em relação ao DANFE antigo:
+//  - quadro do emitente com o Código do Regime Tributário (CRT) e o campo
+//    reservado "Tipo de Regime de Apuração do IBS e da CBS" (vazio até NT futura);
+//  - bloco "Total do IBS / CBS / IS" logo depois do "Total do ICMS / IPI";
+//  - itens com cClassTrib e bases, alíquotas e valores de ICMS, IBS UF, IBS
+//    Município, CBS, IS e IPI (alíquota efetiva quando o XML traz gRed);
+//  - quadros/campos facultativos (item 4.4) só aparecem quando o XML tem a
+//    informação: FCP/DIFAL, monofásicos, ISSQN, fatura, transporte e QR Code.
+// No lugar do nome do emitente vai a logo da DIA, com razão social e endereço
+// embaixo (o DANFE precisa identificar o emitente).
 //
-// Folhas como no Winthor: a 1ª leva até 26 itens e termina em "CONTINUA NA
-// PRÓXIMA PÁGINA"; as seguintes repetem canhoto e cabeçalho e trazem só os
-// itens (o quadro do tamanho deles) e "FIM DOS PRODUTOS". "FL x of N" em cada.
+// Cada linha tem altura fixa em pt, então dá para saber quantos itens cabem em
+// cada folha. A 1ª folha leva canhoto, cabeçalho, todos os quadros e os dados
+// adicionais; as seguintes repetem o cabeçalho e trazem só itens.
 //
-// Tudo em posição absoluta (nada de tabela): o html2canvas do "Salvar PDF"
-// recorta certo cada caixa, e a impressão sai igual à tela.
+// Só <div> com flex (nada de tabela): o html2canvas do "Salvar PDF" recorta
+// certo cada célula com overflow:hidden.
 
 const esc = (v: unknown): string =>
   String(v ?? "")
@@ -24,12 +32,17 @@ const esc = (v: unknown): string =>
 
 const n2 = (v: string | number | null | undefined): string =>
   Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Valor em R$ ou vazio quando o XML não traz o campo (campo não preenchido, NT item 4.4). */
+const nv = (v: string | null | undefined): string => (v == null ? "" : n2(v));
 const qtd = (v: string | null | undefined): string =>
   Number(v || 0).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+/** "0.3600" → "0,36%"; até 4 casas quando precisa (alíquotas do IBS/CBS). */
+const pct = (v: string | null | undefined): string =>
+  v == null ? "" : `${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}%`;
 // "2026-09-14T08:30:00-03:00" → "14/09/2026" (lê o texto do XML, sem fuso).
-const data = (iso: string | null | undefined): string =>
-  iso ? iso.slice(0, 10).split("-").reverse().join("/") : "";
+const data = (iso: string | null | undefined): string => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
 const hora = (iso: string | null | undefined): string => (iso && iso.length >= 16 ? iso.slice(11, 16) : "");
+const positivo = (...v: (string | null | undefined)[]) => v.some((x) => Number(x || 0) !== 0);
 
 function doc(v: string | null | undefined): string {
   const x = String(v ?? "").replace(/\D/g, "");
@@ -37,40 +50,74 @@ function doc(v: string | null | undefined): string {
   if (x.length === 11) return x.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
   return x;
 }
-
 const cep = (v: string | null | undefined): string => String(v ?? "").replace(/^(\d{5})(\d{3})$/, "$1-$2");
+function fone(v: string | null | undefined): string {
+  const x = String(v ?? "").replace(/\D/g, "");
+  if (x.length === 10) return x.replace(/^(\d{2})(\d{4})(\d{4})$/, "($1) $2-$3");
+  if (x.length === 11) return x.replace(/^(\d{2})(\d{5})(\d{4})$/, "($1) $2-$3");
+  if (x.length === 8) return x.replace(/^(\d{4})(\d{4})$/, "$1-$2");
+  if (x.length === 9) return x.replace(/^(\d{5})(\d{4})$/, "$1-$2");
+  return x;
+}
+/** Nº da NF no padrão do DANFE: 000.000.001. */
+const numeroNf = (v: string | null | undefined): string =>
+  String(v ?? "").padStart(9, "0").replace(/^(\d{3})(\d{3})(\d{3})$/, "$1.$2.$3");
+const serieNf = (v: string | null | undefined): string => String(v ?? "").padStart(3, "0");
+
+const CRT: Record<string, string> = {
+  "1": "1 - SIMPLES NACIONAL",
+  "2": "2 - SIMPLES NACIONAL - EXCESSO DE SUBLIMITE",
+  "3": "3 - REGIME NORMAL",
+  "4": "4 - SIMPLES NACIONAL - MEI",
+};
+const MOD_FRETE: Record<string, string> = {
+  "0": "0 - Remetente",
+  "1": "1 - Destinatário",
+  "2": "2 - Terceiros",
+  "3": "3 - Próprio Remetente",
+  "4": "4 - Próprio Destinatário",
+  "9": "9 - Sem Frete",
+};
 
 // ---------------------------------------------------------------------------
-// Primitivas (coordenadas em pt, origem no canto da folha)
+// Medidas (pt)
 
-const pt = (v: number) => `${Math.round(v * 100) / 100}pt`;
+const ALT_FOLHA = 842 - 2 * 18; // área útil
+const GAP = 2.5; // entre quadros
+const BORDA = 1.5; // borda de cima + de baixo de cada quadro
+const H_TIT = 9; // faixa do título do quadro
+const H_LINHA = 17; // linha de campos (rótulo + valor)
+const H_CAB_ITENS = 12; // cabeçalho das colunas dos produtos
+const LINHA_ITEM = 5.9; // cada linha de texto dentro do item
+const PAD_ITEM = 2.4;
+const FOLGA = 3; // arredondamentos do navegador
 
-/** Quadro de borda fina. `r` = raio do canto (0 = canto vivo). */
-const quadro = (x1: number, y1: number, x2: number, y2: number, r = 2.9): string =>
-  `<div class="q" style="left:${pt(x1)};top:${pt(y1)};width:${pt(x2 - x1)};height:${pt(y2 - y1)};border-radius:${pt(r)}"></div>`;
+type Bloco = { html: string; h: number };
 
-type Fonte = "r" | "v" | "vb" | "c" | "cb"; // rótulo Courier, valor Arial, Arial negrito, Courier, Courier negrito
-const FAMILIA: Record<Fonte, string> = { r: "c", v: "a", vb: "a b", c: "c", cb: "c b" };
+// ---------------------------------------------------------------------------
+// Primitivas
 
-/** Texto com o topo em `y`; `alinhar` decide se `x` é a esquerda, o centro ou a direita. */
-function texto(
-  x: number,
-  y: number,
-  tam: number,
-  conteudo: string,
-  { f = "v", alinhar = "e", larg }: { f?: Fonte; alinhar?: "e" | "c" | "d"; larg?: number } = {},
-): string {
-  // Topo da caixa a partir do topo do texto medido no PDF do Winthor (Arial e Courier têm ascendentes diferentes).
-  const topo = pt(y + tam * (FAMILIA[f].startsWith("a") ? 0.06 : -0.08));
-  const base = `top:${topo};font-size:${pt(tam)}`;
-  const classe = `t ${FAMILIA[f]}`;
-  if (alinhar === "d") return `<div class="${classe}" style="${base};right:${pt(595 - x)};text-align:right">${conteudo}</div>`;
-  if (alinhar === "c") return `<div class="${classe}" style="${base};left:${pt(x - 150)};width:300pt;text-align:center">${conteudo}</div>`;
-  return `<div class="${classe}" style="${base};left:${pt(x)}${larg ? `;width:${pt(larg)}` : ""}">${conteudo}</div>`;
+type Cel = { r?: string; v?: string; w: number; d?: boolean; b?: boolean; html?: string };
+
+/** Célula de campo: rótulo pequeno em cima, valor embaixo. `w` = peso da largura na linha. */
+function celula(c: Cel): string {
+  const corpo =
+    c.html ??
+    `<div class="r">${c.r ?? ""}</div><div class="v${c.d ? " d" : ""}${c.b ? " b" : ""}">${c.v ?? ""}</div>`;
+  return `<div class="cl" style="flex:${c.w} 1 0">${corpo}</div>`;
 }
 
-/** Rótulo Courier 5pt em caixa alta. */
-const rotulo = (x: number, y: number, t: string) => texto(x, y, 5, t, { f: "r" });
+const linha = (h: number, celulas: Cel[]): string =>
+  `<div class="ln" style="height:${h}pt">${celulas.map(celula).join("")}</div>`;
+
+/** Quadro com título (opcional) e linhas de campos de altura H_LINHA. */
+function quadro(titulo: string | null, linhas: Cel[][], extra: { html: string; h: number }[] = []): Bloco {
+  const h = BORDA + (titulo ? H_TIT : 0) + linhas.length * H_LINHA + extra.reduce((t, e) => t + e.h, 0);
+  const html = `<div class="bl" style="height:${h}pt">${titulo ? `<div class="tit">${titulo}</div>` : ""}${linhas
+    .map((l) => linha(H_LINHA, l))
+    .join("")}${extra.map((e) => e.html).join("")}</div>`;
+  return { html, h };
+}
 
 function codigoDeBarras(chave: string): string {
   if (!/^\d{44}$/.test(chave)) return "";
@@ -82,168 +129,261 @@ function codigoDeBarras(chave: string): string {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Produtos
-
-// Colunas (bordas em pt) e onde cada valor encosta.
-const COL = [18, 48.2, 248.8, 281.5, 300.2, 324.4, 352.1, 383.8, 424.1, 472, 505.8, 532.8, 557.6, 577.8];
-const CABECALHO = ["Código", "DESCRIÇÃO DO PRODUTO/SERVIÇO", "NCM/SH", "CST", "CFOP", "UND", "QTD", "V. UN.", "V. TOTAL", "V. ICMS", "V.ICMS ST", "ALIQ.<br>ICMS", "ALIQ.<br>IPI"];
-// Recuo à direita de cada coluna numérica (medido no Winthor).
-const RECUO_DIR = [0, 0, 0, 0, 0, 0, 4.3, 4.2, 4.9, 3.4, 2.6, 4.9, 4.9];
-
-const ITENS_FOLHA_1 = 26;
-const ITENS_DEMAIS = 72;
-const PASSO_ITEM = 8.24; // altura de cada linha de item, em pt
-
-function celulasItem(i: DanfeItem): string[] {
-  return [
-    esc(i.codigo), esc(i.descricao), esc(i.ncm), esc(i.cst), esc(i.cfop), esc(i.unidade),
-    qtd(i.quantidade), n2(i.valorUnitario), n2(i.valorTotal), n2(i.valorIcms), n2(i.valorIcmsSt), n2(i.aliqIcms), n2(i.aliqIpi),
-  ];
-}
-
-/** Quadro de produtos: cabeçalho em `topo`, itens a partir de `topoItens` com passo `passo`, fundo em `fundo`. */
-function quadroProdutos(itens: DanfeItem[], topo: number, fimCab: number, topoItens: number, passo: number, fundo: number): string {
-  // Linhas pares com fundo cinza claro (#F0F0F0), como no Winthor; por baixo das linhas das colunas.
-  const zebra = itens
-    .map((_, n) => (n % 2 === 1 ? `<div class="zebra" style="left:${pt(COL[0])};top:${pt(topoItens + n * passo - 0.5)};width:${pt(COL[COL.length - 1] - COL[0])};height:${pt(passo)}"></div>` : ""))
-    .join("");
-  const partes: string[] = [zebra, quadro(COL[0], topo, COL[COL.length - 1], fundo, 2.9)];
-  partes.push(`<div class="lh" style="left:${pt(COL[0])};top:${pt(fimCab)};width:${pt(COL[COL.length - 1] - COL[0])}"></div>`);
-  for (let c = 1; c < COL.length - 1; c++) {
-    partes.push(`<div class="lv" style="left:${pt(COL[c])};top:${pt(topo)};height:${pt(fundo - topo)}"></div>`);
+function qrCode(texto: string): string {
+  try {
+    return toSVG({ bcid: "qrcode", text: texto });
+  } catch {
+    return "";
   }
-  CABECALHO.forEach((cab, c) => {
-    const y = topo + 2.7;
-    if (c === 0) partes.push(rotulo(21, y, cab));
-    else if (c === 1) partes.push(rotulo(52.5, y, cab));
-    else partes.push(texto((COL[c] + COL[c + 1]) / 2, y, 5, cab, { f: "r", alinhar: "c" }).replace("width:300pt", `width:300pt;line-height:0.9`));
-  });
-  itens.forEach((item, n) => {
-    const y = topoItens + n * passo;
-    const v = celulasItem(item);
-    partes.push(texto(COL[0] + 3.8, y, 6, v[0], { larg: COL[1] - COL[0] - 4.5 }));
-    partes.push(texto(56.3, y, 6, v[1], { larg: COL[2] - 56.3 - 1 }));
-    partes.push(texto(COL[2] + 1, y, 6, v[2], { larg: COL[3] - COL[2] - 1.5 }));
-    for (let c = 3; c <= 5; c++) partes.push(texto((COL[c] + COL[c + 1]) / 2, y, 6, v[c], { alinhar: "c" }));
-    for (let c = 6; c <= 12; c++) partes.push(texto(COL[c + 1] - RECUO_DIR[c], y, 6, v[c], { alinhar: "d" }));
-  });
-  return partes.join("");
 }
 
 // ---------------------------------------------------------------------------
-// Blocos que se repetem em toda folha (canhoto + cabeçalho)
+// Canhoto (1ª folha)
 
-function canhotoECabecalho(d: DanfeData, wt: DanfeWinthor, folha: number, totalFolhas: number): string {
+function canhoto(d: DanfeData, wt: DanfeWinthor): Bloco {
+  // Referências do Winthor que a expedição usa no canhoto devolvido.
+  const refs = [
+    wt.numcar != null ? `CARGA ${wt.numcar}` : "",
+    wt.numtrans != null ? `TRANSAÇÃO ${wt.numtrans}` : "",
+    wt.codcli != null ? `CÓD. CLIENTE ${wt.codcli}` : "",
+    wt.rca != null ? `RCA ${wt.rca}` : "",
+    wt.volumes != null ? `VOLUMES ${wt.volumes}` : "",
+  ].filter(Boolean);
+  const h = 36;
+  const html = `<div class="bl canhoto" style="height:${h}pt">
+<div class="cesq">
+  <div class="ln" style="height:13pt"><div class="cl" style="flex:1 1 0"><div class="rb">RECEBEMOS DE ${esc(d.emitente.nome)} OS PRODUTOS/SERVIÇOS CONSTANTES DA NOTA FISCAL ELETRÔNICA INDICADA AO LADO</div></div></div>
+  <div class="ln" style="height:${h - BORDA - 13}pt">${celula({ r: "DATA DE RECEBIMENTO", w: 1.3 })}${celula({
+    w: 4,
+    html: `<div class="r">IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR</div><div class="refs">${refs.map(esc).join(" · ")}</div>`,
+  })}</div>
+</div>
+<div class="cnf"><div class="nfe">NF-e</div><div>Nº ${numeroNf(d.ide.numero)}</div><div>SÉRIE ${serieNf(d.ide.serie)}</div></div>
+</div>`;
+  return { html: `${html}<div class="corte"></div>`, h: h + 8 };
+}
+
+// ---------------------------------------------------------------------------
+// Cabeçalho (toda folha)
+
+function cabecalho(d: DanfeData, folha: number, totalFolhas: number): Bloco {
   const emit = d.emitente;
   const end = emit.endereco;
-  const numero = !end.numero || end.numero === "0" ? "S/N" : esc(end.numero);
+  const numero = !end.numero || end.numero === "0" ? "S/N" : end.numero;
+  const linha1 = [end.logradouro, numero, end.complemento].filter(Boolean).join(", ");
+  const linha2 = [end.bairro, `${end.municipio ?? ""}/${end.uf ?? ""}`, end.cep ? `CEP ${cep(end.cep)}` : ""].filter(Boolean).join(" – ");
   const chaveFmt = d.chave.replace(/(\d{4})(?=\d)/g, "$1 ");
-  // O Winthor usa Arial Unicode negrito aqui: a linha desce ~2,6 pt em relação ao topo medido.
-  const ref = (y: number, r: string, v: unknown) => texto(433, y + 2.6, 8, r, { f: "vb", alinhar: "d" }) + texto(438.6, y + 2.6, 8, esc(v));
+  const prot = d.protocolo ? `${esc(d.protocolo)} – ${data(d.dataAutorizacao)} ${esc((d.dataAutorizacao ?? "").slice(11, 19))}` : "";
 
-  return [
-    // Canhoto
-    quadro(18, 18, 499.7, 64.1),
-    texto(21, 21.7, 8, `RECEBEMOS DE ${esc(emit.nome)}`),
-    texto(21.8, 33.7, 8, "OS PRODUTOS CONSTANTES DA NOTA FISCAL INDICADA AO LADO"),
-    quadro(18, 43.2, 79.9, 64.1),
-    quadro(79.9, 43.2, 499.7, 64.1),
-    rotulo(20.3, 45.1, "DATA DE RECEBIMENTO"),
-    rotulo(82, 45.1, `IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR DA RAZAO&nbsp;&nbsp; ${esc(d.destinatario.nome)}`),
-    ref(20.2, "NUMCAR:", wt.numcar),
-    ref(31.4, "NUMTRANS:", wt.numtrans),
-    ref(42.7, "CODCLI:", wt.codcli),
-    ref(53.2, "RCA:", wt.rca),
-    quadro(499.7, 18, 577.8, 63),
-    texto(526.5, 22, 10, "NF-e"),
-    texto(506.3, 37, 10, `Nº. <span style="font-size:8pt">${esc(d.ide.numero)}</span>`),
-    texto(505.5, 51.2, 10, `SÉRIE ${esc(d.ide.serie)}`),
-    `<div class="corte"></div>`,
-
-    // Emitente
-    quadro(18, 73.8, 236.2, 149.4, 0),
-    `<img class="logo" src="/logo-dia-danfe-winthor.jpg" alt="DIA Distribuição">`,
-    texto(98.2, 76.2, 7, "Identificação do Emitente", { f: "cb" }),
-    texto(98.2, 85.2, 6, esc(emit.nome)),
-    `<div class="t a" style="left:98.2pt;top:93.9pt;width:137pt;font-size:6pt;line-height:1.17;white-space:normal">${esc(end.logradouro)} - ${numero} - ${esc(end.bairro)} - ${esc(end.municipio)} - ${esc(end.uf)} - ${esc(cep(end.cep))}</div>`,
-    texto(98.2, 127.7, 8, "Telefone:"),
-    texto(135.4, 130, 7.5, esc(end.fone)),
-    texto(98.2, 139.5, 8, `E-mail:&nbsp; <span class="link">dia@diadistribuicao.com.br</span>`),
-
-    // DANF-e
-    texto(284.7, 76.6, 14, "DANF-e", { f: "cb", alinhar: "c" }),
-    texto(283.9, 89.7, 7, "Documento Auxíliar da", { f: "c", alinhar: "c" }),
-    texto(283.9, 97.4, 7, "Nota Fiscal", { f: "c", alinhar: "c" }),
-    texto(237.5, 109.2, 7, "0 - ENTRADA", { f: "c" }),
-    texto(237.2, 119.7, 7, "1 - SAÍDA", { f: "c" }),
-    quadro(294.5, 108.4, 314.3, 127.4, 0),
-    texto(304.4, 114.6, 10, esc(d.ide.tipo), { alinhar: "c" }),
-    texto(237.8, 129.6, 7.5, `Nº.&nbsp; ${esc(d.ide.numero)}`),
-    texto(237.8, 139.3, 7.5, `SÉRIE ${esc(d.ide.serie)}`),
-    texto(270, 137.9, 14.6, `FL ${folha} of ${totalFolhas}`),
-
-    // Chave
-    quadro(333.7, 74.5, 577.8, 113.4, 0),
-    `<div class="barras">${codigoDeBarras(d.chave)}</div>`,
-    quadro(333.7, 113.4, 577.8, 133.2),
-    rotulo(336.8, 114.8, "CHAVE DE ACESSO"),
-    texto(336, 123.6, 7, chaveFmt),
-    quadro(333.7, 133.2, 577.8, 172.1),
-    texto(455.7, 142.3, 8, "Consulta de autenticidade no portal nacional da", { f: "c", alinhar: "c" }),
-    texto(455.7, 150.8, 8, "NF-e www.nfe.fazenda.gov.br/portal", { f: "c", alinhar: "c" }),
-
-    // Natureza + inscrições + protocolo
-    quadro(18, 150.5, 333.7, 172.1),
-    rotulo(21.8, 153.1, "NATUREZA DE OPERAÇÃO"),
-    texto(22.5, 160.3, 7, esc(d.ide.naturezaOperacao)),
-    quadro(18, 172.1, 123.8, 191.9),
-    quadro(123.8, 172.1, 228.6, 191.9),
-    quadro(228.6, 172.1, 333.7, 191.9),
-    quadro(333.7, 172.1, 577.8, 191.9),
-    rotulo(21.8, 173.3, "INSCRIÇÃO ESTADUAL"),
-    texto(21, 180.6, 7, esc(emit.ie)),
-    rotulo(126, 173.3, "INSC. EST. DO SUBST. TRIBUTARIO"),
-    texto(126, 180.6, 7, esc(emit.iest)),
-    rotulo(232.5, 173.3, "CNPJ"),
-    texto(231.7, 180.6, 7, doc(emit.documento)),
-    texto(340.5, 173.3, 5, "Protocolo de Autorização(Data e Hora)", { f: "c" }),
-    texto(340.5, 181.3, 7, esc(d.protocolo)),
-    texto(474, 181.3, 7, `${data(d.dataAutorizacao)} ${esc((d.dataAutorizacao ?? "").slice(11, 19))}`),
-  ].join("");
+  const H_TOPO = 80;
+  const topo = `<div class="ln" style="height:${H_TOPO}pt">
+<div class="cl emit" style="flex:210 1 0">
+  <img class="logo" src="/logo-dia-danfe.png" alt="DIA Distribuição">
+  <div class="enome">${esc(emit.nome)}</div>
+  <div class="eend">${esc(linha1)}<br>${esc(linha2)}<br>Fone: ${esc(fone(end.fone))} · dia@diadistribuicao.com.br</div>
+</div>
+<div class="cl danfe" style="flex:95 1 0">
+  <div class="dt">DANFE</div>
+  <div class="dsub">DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRÔNICA</div>
+  <div class="dtipo"><div class="dtl">0 - ENTRADA<br>1 - SAÍDA</div><div class="dbox">${esc(d.ide.tipo)}</div></div>
+  <div class="dnum">Nº ${numeroNf(d.ide.numero)}</div>
+  <div class="dser">SÉRIE ${serieNf(d.ide.serie)} &nbsp;FOLHA ${folha}/${totalFolhas}</div>
+</div>
+<div class="cl chave" style="flex:254 1 0">
+  <div class="barras">${codigoDeBarras(d.chave)}</div>
+  <div class="chv"><div class="r">CHAVE DE ACESSO</div><div class="v b">${chaveFmt}</div></div>
+  <div class="cons">Consulte a autenticidade no portal nacional da NF-e www.nfe.fazenda.gov.br/portal ou no site da SEFAZ autorizadora</div>
+</div>
+</div>`;
+  return quadro(
+    null,
+    [],
+    [
+      { html: topo, h: H_TOPO },
+      { html: linha(H_LINHA, [{ r: "NATUREZA DA OPERAÇÃO", v: esc(d.ide.naturezaOperacao), w: 314 }, { r: "PROTOCOLO DE AUTORIZAÇÃO DE USO", v: prot, w: 245, d: true }]), h: H_LINHA },
+      {
+        html: linha(H_LINHA, [
+          { r: "INSCRIÇÃO ESTADUAL", v: esc(emit.ie), w: 205 },
+          { r: "INSCRIÇÃO ESTADUAL DO SUBSTITUTO TRIBUTÁRIO", v: esc(emit.iest), w: 150 },
+          { r: "CNPJ / CPF", v: doc(emit.documento), w: 204, d: true },
+        ]),
+        h: H_LINHA,
+      },
+      {
+        html: linha(H_LINHA, [
+          { r: "CÓDIGO DO REGIME TRIBUTÁRIO", v: esc(emit.crt ? (CRT[emit.crt] ?? emit.crt) : ""), w: 314 },
+          // Campo reservado: não imprimir conteúdo enquanto não houver tag publicada (NT item 4.4).
+          { r: "TIPO DE REGIME DE APURAÇÃO DO IBS E DA CBS", v: "", w: 245 },
+        ]),
+        h: H_LINHA,
+      },
+    ],
+  );
 }
 
 // ---------------------------------------------------------------------------
-// Resto da 1ª folha
+// Quadros da 1ª folha
 
-function corpoPrimeiraFolha(d: DanfeData, wt: DanfeWinthor): string {
+function destinatario(d: DanfeData): Bloco {
   const dest = d.destinatario;
   const de = dest.endereco;
-  const tot = d.totais;
+  const endereco = [de.logradouro, de.numero, de.complemento].filter(Boolean).join(", ");
+  const saida = d.ide.dataSaida;
+  return quadro("DESTINATÁRIO / REMETENTE", [
+    [
+      { r: "NOME / RAZÃO SOCIAL", v: esc(dest.nome), w: 330 },
+      { r: "CNPJ / CPF", v: doc(dest.documento), w: 135 },
+      { r: "DATA DE EMISSÃO", v: data(d.ide.dataEmissao), w: 94 },
+    ],
+    [
+      { r: "ENDEREÇO", v: esc(endereco), w: 245 },
+      { r: "BAIRRO / DISTRITO", v: esc(de.bairro), w: 130 },
+      { r: "CEP", v: cep(de.cep), w: 90 },
+      { r: "DATA DE ENTRADA / SAÍDA", v: data(saida), w: 94 },
+    ],
+    [
+      { r: "MUNICÍPIO", v: esc(de.municipio), w: 190 },
+      { r: "FONE / FAX", v: fone(de.fone), w: 100 },
+      { r: "UF", v: esc(de.uf), w: 30 },
+      { r: "INSCRIÇÃO ESTADUAL", v: esc(dest.ie), w: 145 },
+      { r: "HORA DE SAÍDA", v: hora(saida), w: 94 },
+    ],
+  ]);
+}
+
+/** Fatura / duplicatas: três por linha, como no modelo. Sem duplicata, o quadro some. */
+function fatura(d: DanfeData): Bloco | null {
+  if (!d.duplicatas.length) return null;
+  const linhas: Cel[][] = [];
+  for (let i = 0; i < d.duplicatas.length; i += 3) {
+    const grupo = d.duplicatas.slice(i, i + 3);
+    const cels: Cel[] = [];
+    for (let k = 0; k < 3; k++) {
+      const p = grupo[k];
+      cels.push(
+        { r: "FATURA/DUPLICATA", v: esc(p?.numero), w: 70 },
+        { r: "VENCIMENTO", v: p ? data(p.vencimento) : "", w: 56 },
+        { r: "VALOR", v: p ? n2(p.valor) : "", w: 60 },
+      );
+    }
+    linhas.push(cels);
+  }
+  return quadro("FATURA / DUPLICATAS", linhas);
+}
+
+function totalNota(d: DanfeData): Bloco {
+  const t = d.totais;
+  return quadro("TOTAL DOS PRODUTOS E TOTAL DA NOTA", [
+    [
+      { r: "VALOR TOTAL DOS PRODUTOS", v: nv(t.valorProdutos), w: 1 },
+      { r: "VALOR DO FRETE", v: nv(t.valorFrete), w: 1 },
+      { r: "VALOR DO SEGURO", v: nv(t.valorSeguro), w: 1 },
+      { r: "DESCONTO", v: nv(t.desconto), w: 1 },
+      { r: "OUTRAS DESPESAS ACESSÓRIAS", v: nv(t.outras), w: 1 },
+    ],
+    [{ r: "VALOR TOTAL DA NOTA", v: nv(t.valorNota), w: 1, b: true }],
+  ]);
+}
+
+function totalIcms(d: DanfeData): Bloco {
+  const t = d.totais;
+  const linhas: Cel[][] = [
+    [
+      { r: "BASE DE CÁLCULO DO ICMS", v: nv(t.baseIcms), w: 1 },
+      { r: "VALOR DO ICMS", v: nv(t.valorIcms), w: 1 },
+      { r: "BASE DE CÁLCULO DO ICMS ST", v: nv(t.baseIcmsSt), w: 1 },
+      { r: "VALOR DO ICMS ST", v: nv(t.valorIcmsSt), w: 1 },
+      { r: "VALOR DO IPI", v: nv(t.valorIpi), w: 1 },
+    ],
+  ];
+  // Facultativos: só quando a nota tem o valor (item 4.4).
+  if (positivo(t.valorFcp, t.valorFcpSt, t.valorDifal, t.valorFcpUfDest)) {
+    linhas.push([
+      { r: "VALOR DO FCP", v: nv(t.valorFcp), w: 1 },
+      { r: "VALOR DO FCP RETIDO POR ST", v: nv(t.valorFcpSt), w: 1 },
+      { r: "VALOR DO DIFAL NA UF DE DESTINO", v: nv(t.valorDifal), w: 1 },
+      { r: "VALOR DO FCP NA UF DE DESTINO", v: nv(t.valorFcpUfDest), w: 1 },
+    ]);
+  }
+  if (positivo(t.baseIcmsMono, t.valorIcmsMono, t.baseIcmsMonoReten, t.valorIcmsMonoReten)) {
+    linhas.push([
+      { r: "BC DO ICMS MONOFÁSICO", v: nv(t.baseIcmsMono), w: 1 },
+      { r: "VALOR DO ICMS MONOFÁSICO", v: nv(t.valorIcmsMono), w: 1 },
+      { r: "BC DO ICMS MONOFÁSICO POR RETENÇÃO", v: nv(t.baseIcmsMonoReten), w: 1 },
+      { r: "VALOR DO ICMS MONOFÁSICO POR RETENÇÃO", v: nv(t.valorIcmsMonoReten), w: 1 },
+    ]);
+  }
+  return quadro("TOTAL DO ICMS / IPI", linhas);
+}
+
+function totalIbsCbs(d: DanfeData): Bloco {
+  const t = d.totaisRtc;
+  const linhas: Cel[][] = [
+    [
+      { r: "VALOR DA CBS", v: nv(t?.valorCbs), w: 1 },
+      { r: "VALOR DO IBS UF", v: nv(t?.valorIbsUf), w: 1 },
+      { r: "VALOR DO IBS MUNICÍPIO", v: nv(t?.valorIbsMun), w: 1 },
+      { r: "VALOR DO IMPOSTO SELETIVO", v: nv(t?.valorIs), w: 1 },
+    ],
+  ];
+  if (t?.mono) {
+    linhas.push([
+      { r: "VALOR DO IBS MONOFÁSICO", v: nv(t.mono.ibs), w: 1 },
+      { r: "VALOR DA CBS MONOFÁSICA", v: nv(t.mono.cbs), w: 1 },
+      { r: "VALOR DO IBS MONOFÁSICO POR RETENÇÃO", v: nv(t.mono.ibsReten), w: 1 },
+      { r: "VALOR DA CBS MONOFÁSICA POR RETENÇÃO", v: nv(t.mono.cbsReten), w: 1 },
+    ]);
+  }
+  return quadro("TOTAL DO IBS / CBS / IS", linhas);
+}
+
+function issqn(d: DanfeData): Bloco | null {
+  if (!d.issqn) return null;
+  return quadro("CÁLCULO DO ISSQN", [
+    [
+      { r: "INSCRIÇÃO MUNICIPAL", v: esc(d.emitente.im), w: 1 },
+      { r: "VALOR TOTAL DOS SERVIÇOS", v: nv(d.issqn.valorServicos), w: 1 },
+      { r: "BASE DE CÁLCULO DO ISSQN", v: nv(d.issqn.base), w: 1 },
+      { r: "VALOR DO ISSQN", v: nv(d.issqn.valor), w: 1 },
+    ],
+  ]);
+}
+
+function transporte(d: DanfeData, wt: DanfeWinthor): Bloco | null {
   const tr = d.transporte;
-  const transp = tr.transportadora;
+  const t = tr.transportadora;
   const vol = tr.volumes;
   const placa = tr.veiculo?.placa || wt.placa || "";
   const ufPlaca = tr.veiculo?.uf || wt.ufPlaca || "";
-  const saidaVeiculo = wt.dtSaidaVeiculo ? wt.dtSaidaVeiculo.toLocaleDateString("pt-BR") : "";
-  const dataSaida = d.ide.dataSaida;
+  if (!t && !vol && !placa) return null;
+  return quadro("TRANSPORTADOR / VOLUMES TRANSPORTADOS", [
+    [
+      { r: "RAZÃO SOCIAL", v: esc(t?.nome), w: 175 },
+      { r: "FRETE POR CONTA", v: esc(tr.modalidade ? (MOD_FRETE[tr.modalidade] ?? tr.modalidade) : ""), w: 90 },
+      { r: "CÓDIGO ANTT", v: esc(tr.veiculo?.rntc), w: 65 },
+      { r: "PLACA DO VEÍCULO", v: esc(placa), w: 70 },
+      { r: "UF", v: esc(ufPlaca), w: 25 },
+      { r: "CNPJ / CPF", v: doc(t?.documento), w: 134 },
+    ],
+    [
+      { r: "ENDEREÇO", v: esc(t?.endereco), w: 265 },
+      { r: "MUNICÍPIO", v: esc(t?.municipio), w: 135 },
+      { r: "UF", v: esc(t?.uf), w: 25 },
+      { r: "INSCRIÇÃO ESTADUAL", v: esc(t?.ie), w: 134 },
+    ],
+    [
+      { r: "QUANTIDADE", v: esc(vol?.quantidade), w: 70 },
+      { r: "ESPÉCIE", v: esc(vol?.especie), w: 110 },
+      { r: "MARCA", v: esc(vol?.marca), w: 100 },
+      { r: "NUMERAÇÃO", v: "", w: 110 },
+      { r: "PESO BRUTO", v: vol?.pesoBruto ? `${n2(vol.pesoBruto)} kg` : "", w: 85 },
+      { r: "PESO LÍQUIDO", v: vol?.pesoLiquido ? `${n2(vol.pesoLiquido)} kg` : "", w: 84 },
+    ],
+  ]);
+}
 
-  // Fatura: até 4 parcelas por linha, como no Winthor (passo de 147 pt).
-  const parcelas = d.duplicatas.map((p, i) => {
-    const [a, m, dia] = String(p.vencimento ?? "").split("-");
-    const venc = dia ? `${dia}/${m}/${a.slice(2)}` : "";
-    const x = 23 + (i % 4) * 147;
-    const y = 273.9 + Math.floor(i / 4) * 12.5;
-    const t = d.duplicatas.length > 4 ? 6.5 : 8;
-    return [
-      texto(x + 6.2, y, 4, "Venc."),
-      texto(x + 52.6, y, 4, "VALOR"),
-      texto(x, y + (d.duplicatas.length > 4 ? 4.5 : 5.5), t, venc),
-      texto(x + 45.9, y + (d.duplicatas.length > 4 ? 4.5 : 5.7), t, n2(p.valor)),
-    ].join("");
-  });
-
-  // Informações complementares: o XML separa as linhas com "//" e às vezes repete a linha do RCA.
+function dadosAdicionais(d: DanfeData): Bloco {
+  // O XML separa as linhas com "//" e às vezes repete a linha do RCA.
   const linhasInf = [
     ...new Set(
       String(d.informacoesComplementares ?? "")
@@ -252,137 +392,137 @@ function corpoPrimeiraFolha(d: DanfeData, wt: DanfeWinthor): string {
         .filter(Boolean),
     ),
   ];
-
-  const val = (xDir: number, y: number, v: string) => texto(xDir, y, 7, v, { alinhar: "d" });
-
-  return [
-    // Destinatário
-    texto(20.3, 195.5, 7, "DESTINATÁRIO/REMETENTE", { f: "c" }),
-    quadro(18, 202.7, 363.6, 223.2), quadro(363.6, 202.7, 469.1, 223.2), quadro(471.6, 202.7, 577.8, 223.2),
-    rotulo(23.2, 204.8, "NOME/RAZÃO SOCIAL"), texto(24.7, 212.8, 7, esc(dest.nome), { larg: 337 }),
-    rotulo(367.5, 205.6, "CNPJ/CPF"), texto(367.5, 212.8, 7, doc(dest.documento)),
-    rotulo(476.3, 204.8, "DATA DA EMISSÃO"), texto(477, 212.8, 7, data(d.ide.dataEmissao)),
-
-    quadro(18, 223.2, 297.4, 243.7), quadro(297.4, 223.2, 469.1, 243.7), quadro(471.6, 223.2, 577.8, 243.7),
-    rotulo(23.2, 225.1, "LOGRADOURO"), texto(20.3, 233.8, 7, esc(de.logradouro), { larg: 155 }),
-    rotulo(177.7, 225.1, "NÚMERO"), texto(177.7, 233.8, 7, esc(de.numero), { larg: 29 }),
-    rotulo(210, 225.1, "COMPLEMENTO"), texto(207.8, 233.8, 7, esc(de.complemento), { larg: 88 }),
-    rotulo(301.5, 225.8, "BAIRRO/DISTRITO"), texto(298.5, 233.8, 7, esc(de.bairro), { larg: 169 }),
-    rotulo(476.3, 225.1, "DATA DA ENTRADA/SAÍDA"), texto(477, 233.8, 7, data(dataSaida)),
-
-    quadro(18, 243.7, 84.6, 263.9), quadro(84.6, 243.7, 231.5, 263.9), quadro(231.5, 243.7, 335.2, 263.9),
-    quadro(335.2, 243.7, 363.2, 263.9), quadro(363.2, 243.7, 469.1, 263.9), quadro(471.6, 243.7, 577.8, 263.9),
-    rotulo(24, 246.1, "CEP"), texto(22.5, 253.3, 7, esc(de.cep)),
-    rotulo(87.7, 245.3, "MUNICÍPIO"), texto(87, 253.3, 7, esc(de.municipio), { larg: 143 }),
-    texto(235.5, 246.1, 5, "Telefone/Fax", { f: "c" }), texto(234, 253.3, 7, esc(de.fone)),
-    rotulo(339, 245.3, "UF"), texto(341.3, 253.3, 7, esc(de.uf)),
-    rotulo(366.7, 245.3, "INSCRIÇÃO ESTADUAL"), texto(366.7, 253.3, 7, esc(dest.ie)),
-    rotulo(476.3, 245.3, "HORA DE SAÍDA"), texto(478.5, 252.6, 7, hora(dataSaida || d.ide.dataEmissao)),
-
-    // Fatura
-    texto(20.3, 266.7, 7, "FATURA", { f: "c" }),
-    quadro(18, 273.6, 573.1, 299.5),
-    ...parcelas,
-
-    // Cálculo do imposto
-    texto(20.3, 301.2, 7, "CÁLCULO DO IMPOSTO", { f: "c" }),
-    quadro(18, 307.1, 130.3, 326.9), quadro(130.3, 307.1, 241.9, 326.9), quadro(241.9, 307.1, 353.9, 326.9),
-    quadro(353.9, 307.1, 465.5, 326.9), quadro(465.5, 307.1, 577.8, 326.9),
-    rotulo(23.2, 309.6, "BASE DE CÁLCULO DE ICMS"), val(127.1, 317.1, n2(tot.baseIcms)),
-    rotulo(134.2, 309.6, "VALOR DO ICMS"), val(232.8, 317.1, n2(tot.valorIcms)),
-    rotulo(247.5, 310.1, "BASE DE CÁLCULO DO ICMS ST."), val(345.2, 317.1, n2(tot.baseIcmsSt)),
-    rotulo(358.5, 310.1, "VALOR DO ICMS SUBSTITUIÇÃO"), val(459.2, 317.1, n2(tot.valorIcmsSt)),
-    rotulo(471, 310.1, "VALOR TOTAL DOS PRODUTOS"), val(571.8, 317.1, n2(tot.valorProdutos)),
-
-    quadro(18, 326.9, 112.7, 347), quadro(112.7, 326.9, 205.6, 347), quadro(205.6, 326.9, 298.8, 347),
-    quadro(298.8, 326.9, 392, 347), quadro(392, 326.9, 484.9, 347), quadro(484.9, 326.9, 577.8, 347),
-    rotulo(23.2, 328.6, "VALOR DO FRETE"), val(107.5, 336.6, n2(tot.valorFrete)),
-    rotulo(116.2, 328.6, "VALOR DO SEGURO"), val(200.6, 336.6, "R$ " + n2(tot.valorSeguro)),
-    rotulo(209.3, 328.6, "VALOR DO DESCONTO"), val(296.5, 336.6, n2(tot.desconto)),
-    rotulo(302.2, 328.6, "OUTRAS DESPESAS ACESSÓRIAS"), val(385.7, 336.6, n2(tot.outras)),
-    rotulo(396.8, 328.6, "VALOR DO IPI"), val(480.2, 336.6, n2(tot.valorIpi)),
-    rotulo(489.8, 328.6, "VALOR TOTAL DA NOTA"), val(572.6, 336.6, n2(tot.valorNota)),
-
-    // Transportador / volumes
-    texto(20.3, 349.2, 7, "TRANSPORTADOR/VOLUMES TRANSPORTADOS", { f: "c" }),
-    texto(222.7, 350.3, 5, esc(saidaVeiculo), { f: "c" }),
-    quadro(18, 356, 262.1, 376.6), quadro(262.1, 356, 315.7, 376.6), quadro(315.7, 356, 376.6, 376.6),
-    quadro(376.6, 356, 444.2, 376.6), quadro(444.2, 356, 472.3, 376.6), quadro(472.3, 356, 577.8, 376.6),
-    rotulo(21.8, 360.1, "RAZÃO SOCIAL"), texto(21.8, 367.3, 7, esc(transp?.nome), { larg: 238 }),
-    rotulo(265.5, 360.1, "FRETE POR CONTA"),
-    texto(265.5, 367.5, 4, "0 - EMITENTE", { f: "c" }),
-    texto(265.5, 372.7, 4, "1 - DESTINATÁRIO", { f: "c" }),
-    quadro(304.2, 364.7, 313.2, 375.5, 0),
-    texto(308.7, 367.3, 7, esc(tr.modalidade), { alinhar: "c" }),
-    rotulo(320.2, 358.6, "CÓDIGO ANTT"), texto(318.5, 367.3, 7, esc(tr.veiculo?.rntc)),
-    rotulo(380.3, 358.6, "PLACA DO VEÍCULO"), texto(378.8, 367.3, 7, esc(placa)),
-    rotulo(447.8, 358.6, "UF"), texto(449.3, 367.3, 7, esc(ufPlaca)),
-    rotulo(476.3, 358.6, "CNPJ/CPF"), texto(476.3, 367.3, 7, doc(transp?.documento)),
-
-    quadro(18, 376.6, 297.4, 397.1), quadro(297.4, 376.6, 444.2, 397.1), quadro(444.2, 376.6, 472.3, 397.1), quadro(472.3, 376.6, 577.8, 397.1),
-    rotulo(21.8, 378.8, "LOGRADOURO"), texto(21.8, 386, 7, esc(transp?.endereco), { larg: 273 }),
-    rotulo(301.5, 378.8, "MUNICÍPIO"), texto(301.5, 386, 7, esc(transp?.municipio), { larg: 141 }),
-    rotulo(447.8, 378.8, "UF"), texto(449.3, 386, 7, esc(transp?.uf)),
-    rotulo(475.5, 378.8, "INSCRIÇÃO ESTADUAL"), texto(476.3, 386, 7, esc(transp?.ie)),
-
-    quadro(18, 397.1, 112.7, 417.6), quadro(112.7, 397.1, 205.6, 417.6), quadro(205.6, 397.1, 297.4, 417.6),
-    quadro(297.4, 397.1, 367.2, 417.6), quadro(367.2, 397.1, 472.3, 417.6), quadro(472.3, 397.1, 577.8, 417.6),
-    rotulo(23.2, 399.1, "QUANTIDADE"), texto(23.2, 407.8, 7, esc(vol?.quantidade)),
-    rotulo(78.7, 399.8, "VOLUMES"), texto(81.8, 407.8, 7, esc(wt.volumes)),
-    rotulo(116.2, 399.1, "ESPÉCIE"), texto(116.2, 407.8, 7, esc(vol?.especie), { larg: 88 }),
-    rotulo(209.3, 399.1, "MARCA"), texto(209.3, 407.8, 7, esc(vol?.marca), { larg: 86 }),
-    rotulo(303, 399.8, "NUMERAÇÃO"),
-    rotulo(378, 399.1, "PESO BRUTO"), texto(375, 406.3, 7, vol?.pesoBruto ? n2(vol.pesoBruto) : ""),
-    rotulo(477.8, 399.1, "PESO LÍQUIDO"), texto(480, 407.1, 7, vol?.pesoLiquido ? n2(vol.pesoLiquido) : ""),
-
-    // ISSQN
-    texto(20.3, 675.9, 7, "CÁLCULO DO ISSQN", { f: "c" }),
-    quadro(18, 684, 136.1, 705.6), quadro(136.1, 684, 283.3, 705.6), quadro(283.3, 684, 430.2, 705.6), quadro(430.2, 684, 577.8, 705.6),
-    rotulo(23.2, 686.7, "INSCRIÇÃO MUNICIPAL"),
-    rotulo(141, 686.7, "VALOR TOTAL DOS SERVIÇOS"),
-    rotulo(288, 686.7, "BASE DE CÁLCULO DE ISSQN"),
-    rotulo(435, 686.7, "VALOR DO ISSQN"),
-
-    // Dados adicionais
-    texto(19.5, 706.6, 7, "DADOS ADICIONAIS", { f: "c" }),
-    rotulo(27.8, 716, "INFORMAÇÕES COMPLEMENTARES"),
-    rotulo(388.5, 716, "RESERVADO AO FISCO"),
-    quadro(18, 721, 381.6, 824, 14),
-    quadro(381.6, 721, 577.8, 824, 14),
-    `<div class="t c inf" style="left:22.5pt;top:722.8pt;width:356pt">${linhasInf.map((l) => `<div>${esc(l)}</div>`).join("")}</div>`,
-    texto(21, 803.5, 7.5, "Nossos boletos são anexados às notas fiscais, e nosso e-mail possui a extensão @diadistribuicao.com.br."),
-    texto(21, 813.2, 7.5, "Caso receba qualquer outro tipo de cobrança ou solicitação de substituição de boleto, favor contatar-nos imediatamente."),
-    d.informacoesFisco ? `<div class="t c inf" style="left:386pt;top:722.8pt;width:188pt">${esc(d.informacoesFisco)}</div>` : "",
-  ].join("");
+  const H = 80;
+  const inf = `<div class="r">INFORMAÇÕES COMPLEMENTARES</div><div class="inf">${linhasInf.map((l) => `<div>${esc(l)}</div>`).join("")}</div>
+<div class="aviso">Nossos boletos são anexados às notas fiscais, e nosso e-mail possui a extensão @diadistribuicao.com.br. Caso receba qualquer outro tipo de cobrança ou solicitação de substituição de boleto, favor contatar-nos imediatamente.</div>`;
+  const fisco = `<div class="r">RESERVADO AO FISCO</div><div class="inf">${esc(d.informacoesFisco)}</div>`;
+  const cels: Cel[] = [
+    { w: 380, html: inf },
+    { w: d.qrCode ? 100 : 179, html: fisco },
+  ];
+  // QR Code: só quando o XML traz (grupo ZX, NT item 4.5).
+  if (d.qrCode) cels.push({ w: 79, html: `<div class="r">QR CODE</div><div class="qr">${qrCode(d.qrCode)}</div>` });
+  return quadro("DADOS ADICIONAIS", [], [{ html: linha(H, cels), h: H }]);
 }
 
 // ---------------------------------------------------------------------------
+// Produtos
 
-/** Itens de cada folha: 26 na 1ª, 72 nas seguintes (sempre ao menos uma folha). */
-export function folhasDeItens<T>(itens: T[]): T[][] {
-  const folhas: T[][] = [itens.slice(0, ITENS_FOLHA_1)];
-  for (let i = ITENS_FOLHA_1; i < itens.length; i += ITENS_DEMAIS) folhas.push(itens.slice(i, i + ITENS_DEMAIS));
+// Colunas (pesos = largura em pt da área útil de 559).
+const COLS: { t: string; w: number }[] = [
+  { t: "DESCRIÇÃO DO PRODUTO / SERVIÇO", w: 150 },
+  { t: "CST / CFOP", w: 36 },
+  { t: "QTD / UN", w: 50 },
+  { t: "VLR UNIT", w: 48 },
+  { t: "VLR TOTAL", w: 50 },
+  { t: "BASES DE CÁLCULO", w: 68 },
+  { t: "ALÍQUOTAS", w: 70 },
+  { t: "VALOR DOS TRIBUTOS", w: 87 },
+];
+
+/** Linhas que a nota imprime em cada item: IS e IPI só se algum item tiver o grupo no XML. */
+interface FormatoItens {
+  temIs: boolean;
+  temIpi: boolean;
+  linhas: number;
+  altura: number;
+}
+
+function formatoItens(itens: DanfeItem[]): FormatoItens {
+  const temIs = itens.some((i) => i.is);
+  const temIpi = itens.some((i) => i.temIpi);
+  const linhas = Math.max(3, 2 + (temIs ? 1 : 0) + (temIpi ? 1 : 0));
+  return { temIs, temIpi, linhas, altura: linhas * LINHA_ITEM + PAD_ITEM };
+}
+
+/** "ICMS ........ 250,00": rótulo à esquerda, valor à direita. */
+const par = (r: string, v: string) => `<div class="pp"><span>${r}</span><span>${v}</span></div>`;
+/** Duas metades numa linha ("ICMS 18,00% / CBS 0,90%"); a da direita some quando não se aplica. */
+const duplo = (a: string, b: string | null) => `<div class="pd">${a}${b === null ? "" : `<i>/</i>${b}`}</div>`;
+
+function celulasItem(i: DanfeItem, f: FormatoItens): string[] {
+  const ib = i.ibsCbs;
+  const cst = i.cst ? `${i.origem ?? ""}${i.cst}` : "";
+  const ncm = [i.ncm ? `[NCM ${esc(i.ncm)}]` : "", ib?.classTrib ? `[cClassTrib ${esc(ib.classTrib)}]` : ""].filter(Boolean).join(" ");
+  const bases = [
+    par("ICMS", nv(i.baseIcms)),
+    par("IBS / CBS", nv(ib?.base)),
+    f.temIs ? par("IS", nv(i.is?.base)) : "",
+    f.temIpi ? par("IPI", i.temIpi ? nv(i.baseIpi) : "") : "",
+  ].join("");
+  const ipiAliq = i.temIpi ? pct(i.aliqIpi) : "";
+  const aliquotas = [
+    duplo(par("ICMS", pct(i.aliqIcms)), par("CBS", pct(ib?.aliqCbs))),
+    duplo(par("IBS UF", pct(ib?.aliqIbsUf)), f.temIpi ? par("IPI", ipiAliq) : null),
+    duplo(par("IBS MUN", pct(ib?.aliqIbsMun)), f.temIs ? par("IS", pct(i.is?.aliquota)) : null),
+  ].join("");
+  const valores = [
+    duplo(par("ICMS", nv(i.valorIcms)), par("CBS", nv(ib?.valorCbs))),
+    duplo(par("IBS UF", nv(ib?.valorIbsUf)), f.temIpi ? par("IPI", i.temIpi ? nv(i.valorIpi) : "") : null),
+    duplo(par("IBS MUN", nv(ib?.valorIbsMun)), f.temIs ? par("IS", nv(i.is?.valor)) : null),
+  ].join("");
+  return [
+    `<div>${esc(i.codigo)} - ${esc(i.descricao)}</div><div class="cz">${esc(i.infAdicional)}</div><div class="cz">${ncm}</div>`,
+    `<div>CST ${esc(cst)}</div><div>CFOP ${esc(i.cfop)}</div>`,
+    `<div class="d">${qtd(i.quantidade)}</div><div class="d cz">${esc(i.unidade)}</div>`,
+    `<div class="d">${n2(i.valorUnitario)}</div>`,
+    `<div class="d">${n2(i.valorTotal)}</div>`,
+    bases,
+    aliquotas,
+    valores,
+  ];
+}
+
+const H_PROD_FIXO = BORDA + H_TIT + H_CAB_ITENS;
+
+/** Quadro de produtos ocupando `altura` pt (as colunas descem até o fundo). */
+function produtos(itens: DanfeItem[], f: FormatoItens, altura: number): string {
+  const cab = `<div class="ln ch" style="height:${H_CAB_ITENS}pt">${COLS.map((c) => `<div class="cl" style="flex:${c.w} 1 0">${c.t}</div>`).join("")}</div>`;
+  const linhas = itens
+    .map((i, n) => {
+      const cels = celulasItem(i, f);
+      return `<div class="ln it${n % 2 ? " zb" : ""}" style="height:${f.altura}pt">${cels.map((c, k) => `<div class="cl" style="flex:${COLS[k].w} 1 0">${c}</div>`).join("")}</div>`;
+    })
+    .join("");
+  const resto = altura - H_PROD_FIXO - itens.length * f.altura;
+  const vazio = resto > 0 ? `<div class="ln it vz" style="height:${resto}pt">${COLS.map((c) => `<div class="cl" style="flex:${c.w} 1 0"></div>`).join("")}</div>` : "";
+  return `<div class="bl" style="height:${altura}pt"><div class="tit">DADOS DOS PRODUTOS / SERVIÇOS</div>${cab}${linhas}${vazio}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Folhas
+
+/** Itens de cada folha dado quanto cabe na 1ª e nas demais (sempre ao menos uma folha). */
+export function folhasDeItens<T>(itens: T[], naPrimeira: number, nasDemais: number): T[][] {
+  const folhas: T[][] = [itens.slice(0, naPrimeira)];
+  for (let i = naPrimeira; i < itens.length; i += nasDemais) folhas.push(itens.slice(i, i + nasDemais));
   return folhas;
 }
 
+const somaAlturas = (blocos: Bloco[]) => blocos.reduce((t, b) => t + b.h, 0) + GAP * Math.max(0, blocos.length - 1);
+
 // Folhas de um DANFE (cada uma um <div class="dnf"> do tamanho de um A4).
 function montarDanfe(d: DanfeData, wt: DanfeWinthor): { titulo: string; serie: string; folhas: string[] } {
-  const grupos = folhasDeItens(d.itens);
+  const f = formatoItens(d.itens);
+  // O cabeçalho tem a mesma altura em toda folha; FOLHA x/y não muda a medida.
+  const hCab = cabecalho(d, 1, 1).h;
+  const antes = [canhoto(d, wt), { html: "", h: hCab }, destinatario(d), fatura(d), totalNota(d), totalIcms(d), totalIbsCbs(d), issqn(d), transporte(d, wt)].filter(
+    (b): b is Bloco => b !== null,
+  );
+  const adicionais = dadosAdicionais(d);
+  // Altura do quadro de produtos: o que sobra da folha depois dos outros quadros (e dos 2 gaps em volta dele).
+  const altProd1 = ALT_FOLHA - somaAlturas(antes) - adicionais.h - 2 * GAP;
+  const altProdN = ALT_FOLHA - hCab - GAP;
+  const cabe = (alt: number) => Math.max(1, Math.floor((alt - H_PROD_FIXO - FOLGA) / f.altura));
+  const grupos = folhasDeItens(d.itens, cabe(altProd1), cabe(altProdN));
   const total = grupos.length;
+
   const folhas = grupos.map((itens, i) => {
-    const partes = [canhotoECabecalho(d, wt, i + 1, total)];
-    if (i === 0) {
-      partes.push(corpoPrimeiraFolha(d, wt));
-      partes.push(texto(18, 422.7, 7, "DADOS DO PRODUTO/SERVIÇOS", { f: "c" }));
-      partes.push(quadroProdutos(itens, 432.4, 445, 446.4, PASSO_ITEM, 663.8));
-      partes.push(total > 1 ? texto(176.3, 665.3, 15, "CONTINUA NA PRÓXIMA PÁGINA") : texto(176.2, 668, 15, "FIM DOS PRODUTOS"));
-    } else {
-      const fundo = 218.7 + itens.length * PASSO_ITEM + 0.6;
-      partes.push(texto(18, 194.1, 7, "DADOS DO PRODUTO/SERVIÇOS", { f: "c" }));
-      partes.push(quadroProdutos(itens, 204.6, 218.7, 219.1, PASSO_ITEM, fundo));
-      if (i === total - 1) partes.push(texto(210.7, fundo + 0.2, 15, "FIM DOS PRODUTOS"));
-      else partes.push(texto(176.2, fundo + 0.2, 15, "CONTINUA NA PRÓXIMA PÁGINA"));
-    }
+    const cab = cabecalho(d, i + 1, total).html;
+    const partes =
+      i === 0
+        ? [...antes.map((b, k) => (k === 1 ? cab : b.html)), produtos(itens, f, altProd1 - FOLGA), adicionais.html]
+        : [cab, produtos(itens, f, altProdN - FOLGA)];
     return `<div class="dnf">${partes.join("")}</div>`;
   });
   return { titulo: `DANFE NF-e ${d.ide.numero ?? ""}`, serie: d.ide.serie ?? "", folhas };
@@ -408,9 +548,11 @@ ${avisos.length ? `<div class="avisos">${avisos.map((a) => `<p>${esc(a)}</p>`).j
 <script>
   // Dentro do modal (iframe) quem imprime é o botão do modal; a barra só aparece com a página aberta direto.
   if (window.self !== window.top) document.getElementById("barra").style.display = "none";${
-    opcoes.imprimir ? `
+    opcoes.imprimir
+      ? `
   // Aberta pelo botão "Imprimir notas" da consulta: já chama a impressão.
-  window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 300); });` : ""
+  window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 300); });`
+      : ""
   }
 </script>
 </body>
@@ -445,26 +587,71 @@ html, body { margin: 0; background: #f1f5f9; }
   font: 13px system-ui, sans-serif; }
 .avisos p { margin: 2px 0; }
 
-/* Folha A4 em pt: as posições são as do Winthor */
-.dnf { position: relative; width: 595pt; height: 842pt; margin: 0 auto; background: #fff; color: #000; overflow: hidden;
+/* Folha A4 (595 x 842 pt) com 18 pt de margem desenhada dentro dela */
+.dnf { position: relative; width: 595pt; height: 842pt; margin: 0 auto; padding: 18pt; box-sizing: border-box; background: #fff; color: #000;
+  overflow: hidden; display: flex; flex-direction: column; gap: ${GAP}pt; font-family: Arial, Helvetica, sans-serif;
   box-shadow: 0 1px 3px rgba(0,0,0,.12); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .dnf * { box-sizing: border-box; }
-.dnf .q { position: absolute; border: .75pt solid #000; }
-.dnf .lv { position: absolute; border-left: .75pt solid #000; width: 0; }
-.dnf .lh { position: absolute; border-top: .75pt solid #000; height: 0; }
-.dnf .zebra { position: absolute; background: #f0f0f0; }
-.dnf .t { position: absolute; line-height: 1; white-space: pre; overflow: hidden; }
-.dnf .a { font-family: Arial, Helvetica, sans-serif; }
-.dnf .c { font-family: 'Courier New', Courier, monospace; }
+.dnf .bl { flex: none; border: .75pt solid #000; display: flex; flex-direction: column; overflow: hidden; }
+.dnf .tit { flex: none; height: ${H_TIT}pt; padding: 1.7pt 3pt 0; border-bottom: .75pt solid #000; font-size: 5.8pt; font-weight: bold; white-space: nowrap; }
+.dnf .ln { flex: none; display: flex; min-width: 0; }
+.dnf .ln + .ln { border-top: .75pt solid #000; }
+.dnf .cl { min-width: 0; padding: 1.3pt 2.5pt; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; }
+.dnf .cl + .cl { border-left: .75pt solid #000; }
+.dnf .r { font-size: 4.6pt; line-height: 1.1; white-space: nowrap; overflow: hidden; color: #222; }
+.dnf .rb { font-size: 5.2pt; font-weight: bold; line-height: 1.2; white-space: nowrap; overflow: hidden; }
+.dnf .v { font-size: 7pt; line-height: 1.15; white-space: nowrap; overflow: hidden; min-height: 8pt; }
+.dnf .d { text-align: right; }
 .dnf .b { font-weight: bold; }
-.dnf .link { color: #00f; text-decoration: underline; }
-.dnf .inf { font-size: 5pt; line-height: 5.4pt; white-space: normal; text-transform: uppercase; }
-.dnf .corte { position: absolute; left: 18pt; top: 65.2pt; width: 559pt; border-top: 1.5pt dotted #000; }
-.dnf .logo { position: absolute; left: 21.8pt; top: 76.3pt; width: 74.3pt; height: 68.3pt; }
-.dnf .barras { position: absolute; left: 343.8pt; top: 79.2pt; width: 209.5pt; height: 27pt; }
-.dnf .barras svg { display: block; width: 100%; height: 100%; }
 
-/* Impressão: só as folhas, uma por A4, sem margem (as do Winthor já estão na folha) */
+/* Canhoto */
+.dnf .canhoto { flex-direction: row; }
+.dnf .cesq { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.dnf .cnf { flex: none; width: 86pt; border-left: .75pt solid #000; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-size: 6.5pt; line-height: 1.3; }
+.dnf .cnf .nfe { font-size: 9pt; font-weight: bold; }
+.dnf .refs { font-size: 5pt; text-align: right; white-space: nowrap; overflow: hidden; }
+.dnf .corte { flex: none; height: 3pt; margin-bottom: 2.5pt; border-bottom: .75pt dashed #000; }
+
+/* Cabeçalho */
+.dnf .emit { justify-content: flex-start; align-items: center; text-align: center; padding-top: 3pt; }
+.dnf .logo { display: block; height: 34pt; width: auto; max-width: 100%; margin-bottom: 3pt; }
+.dnf .enome { font-size: 7pt; font-weight: bold; line-height: 1.2; white-space: nowrap; overflow: hidden; max-width: 100%; }
+.dnf .eend { font-size: 5.5pt; line-height: 1.3; }
+.dnf .danfe { align-items: center; justify-content: flex-start; text-align: center; padding-top: 3pt; gap: 1.6pt; }
+.dnf .dt { font-size: 11pt; font-weight: bold; line-height: 1; }
+.dnf .dsub { font-size: 4.6pt; line-height: 1.2; }
+.dnf .dtipo { display: flex; align-items: center; gap: 4pt; margin-top: 1pt; }
+.dnf .dtl { font-size: 5pt; line-height: 1.25; text-align: left; }
+.dnf .dbox { width: 14pt; height: 14pt; border: .75pt solid #000; font-size: 9pt; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+.dnf .dnum { font-size: 7pt; font-weight: bold; }
+.dnf .dser { font-size: 6pt; }
+.dnf .chave { padding: 0; justify-content: flex-start; }
+.dnf .barras { height: 34pt; padding: 3pt 14pt; flex: none; }
+.dnf .barras svg { display: block; width: 100%; height: 100%; }
+.dnf .chv { flex: none; height: 18pt; border-top: .75pt solid #000; border-bottom: .75pt solid #000; padding: 1.3pt 2.5pt; display: flex; flex-direction: column; justify-content: space-between; }
+.dnf .chv .v { font-size: 7.5pt; letter-spacing: .2pt; }
+.dnf .cons { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 6pt; font-size: 5.3pt; line-height: 1.3; }
+
+/* Dados adicionais */
+.dnf .inf { font-size: 5pt; line-height: 5.6pt; white-space: normal; text-transform: uppercase; flex: 1; overflow: hidden; padding-top: 1pt; }
+.dnf .aviso { font-size: 5pt; line-height: 5.6pt; }
+.dnf .qr { flex: 1; display: flex; align-items: center; justify-content: center; }
+.dnf .qr svg { width: 60pt; height: 60pt; }
+
+/* Produtos */
+.dnf .ch .cl { justify-content: center; align-items: center; text-align: center; font-size: 4.6pt; font-weight: bold; line-height: 1.1; padding: 0 1.5pt; }
+.dnf .it .cl { justify-content: flex-start; padding: 1.2pt 2pt; font-size: 5pt; line-height: ${LINHA_ITEM}pt; }
+.dnf .it .cl > div { flex: none; height: ${LINHA_ITEM}pt; white-space: nowrap; overflow: hidden; }
+.dnf .zb { background: #f3f4f6; }
+.dnf .cz { color: #333; }
+.dnf .pp { display: flex; justify-content: space-between; gap: 2pt; min-width: 0; }
+.dnf .pp span:first-child { white-space: nowrap; }
+.dnf .pd { display: flex; gap: 2pt; }
+.dnf .pd > .pp { flex: 1 1 0; }
+.dnf .pd > i { font-style: normal; padding: 0 .8pt; }
+
+/* Impressão: só as folhas, uma por A4, sem margem (as margens estão na folha) */
 @page { size: A4 portrait; margin: 0; }
 @media print {
   html, body { background: #fff; }
