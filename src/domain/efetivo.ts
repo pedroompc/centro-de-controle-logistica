@@ -142,6 +142,7 @@ function ultimoDiaDoMes(mes: string): string {
  *    (quem entrou/saiu no meio paga a fração). Mês aberto: quem está hoje paga o
  *    mês cheio (regra do custo fixo do mês).
  *  - Afastado conta como afastado desde a admissão (não há histórico do afastamento).
+ *    Desligado do setor INSS também: saiu já afastado (`ehSetorAfastamento`).
  *  - Setor é o de HOJE (o cadastro não guarda transferências).
  */
 export function efetivoSetorNoMes(
@@ -155,7 +156,7 @@ export function efetivoSetorNoMes(
   for (const f of funcionarios) {
     const setor = nome.get(f.setorId);
     if (!setor) continue;
-    const p = presencaNoMes(f, mes, hoje);
+    const p = presencaNoMes(f, mes, hoje, { setorAfastamento: ehSetorAfastamento(setor) });
     if (!p) continue;
     const l = porSetor.get(setor) ?? { setor, ativos: 0, afastados: 0, desligados: 0, custoAtivos: 0, custoFimDoMes: 0 };
     porSetor.set(setor, l);
@@ -192,7 +193,16 @@ export interface PresencaNoMes {
   saiu: string | null;
 }
 
-export function presencaNoMes(f: Funcionario, mes: string, hoje: string): PresencaNoMes | null {
+/**
+ * Setor de afastados (INSS): quem foi desligado estando nele saiu já afastado.
+ * O cadastro não guarda a data do afastamento, então ele conta como afastado
+ * desde a admissão até o desligamento — nunca na folha nem na cabeça.
+ */
+export function ehSetorAfastamento(nomeSetor: string): boolean {
+  return nomeSetor.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase() === "inss";
+}
+
+export function presencaNoMes(f: Funcionario, mes: string, hoje: string, opcoes: { setorAfastamento?: boolean } = {}): PresencaNoMes | null {
   const ini = mes.slice(0, 7) + "-01";
   const fim = ultimoDiaDoMes(ini);
   if (ini > hoje) return null;
@@ -205,6 +215,8 @@ export function presencaNoMes(f: Funcionario, mes: string, hoje: string): Presen
   if (f.dataAdmissao > ref) return desligadoNoMes ? { situacao: "saiu", custo: 0, custoFimDoMes: 0, desligadoNoMes, entrou, saiu } : null;
   const presente = !saida || saida >= ref;
   if (f.status === "afastado") return presente ? { situacao: "afastado", custo: 0, custoFimDoMes: 0, desligadoNoMes, entrou, saiu } : null;
+  if (opcoes.setorAfastamento)
+    return presente ? { situacao: "afastado", custo: 0, custoFimDoMes: 0, desligadoNoMes, entrou, saiu } : desligadoNoMes ? { situacao: "saiu", custo: 0, custoFimDoMes: 0, desligadoNoMes, entrou, saiu } : null;
   const de = f.dataAdmissao > ini ? f.dataAdmissao : ini;
   const ate = saida && saida < fim ? saida : fim;
   const custo = ate >= de ? (f.custoMensal * diasEntre(de, ate)) / diasEntre(ini, fim) : 0;

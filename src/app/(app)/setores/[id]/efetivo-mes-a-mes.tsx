@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { presencaNoMes, type PresencaNoMes } from "@/domain/efetivo";
+import { ehSetorAfastamento, presencaNoMes, type PresencaNoMes } from "@/domain/efetivo";
 import { formatBRL, formatDataBR } from "@/domain/format";
 import { formatMesAno, INICIO_HISTORICO, mesesDoPeriodo } from "@/domain/periodo";
 import { Card, SectionTitle } from "@/components/ui";
@@ -13,11 +13,12 @@ type Pessoa = { f: Funcionario; p: PresencaNoMes };
  * folha e, ao abrir o mês, quem eram. Mesma regra do total de Custos
  * (`presencaNoMes`), então a soma dos nomes bate com o mês de lá.
  */
-export function EfetivoMesAMes({ doSetor, hoje }: { doSetor: Funcionario[]; hoje: string }) {
+export function EfetivoMesAMes({ doSetor, hoje, nomeSetor }: { doSetor: Funcionario[]; hoje: string; nomeSetor: string }) {
+  const setorAfastamento = ehSetorAfastamento(nomeSetor);
   const meses = mesesDoPeriodo({ de: INICIO_HISTORICO, ate: hoje }).reverse();
   const porMes = meses.map((mes) => {
     const pessoas: Pessoa[] = doSetor
-      .map((f) => ({ f, p: presencaNoMes(f, mes, hoje) }))
+      .map((f) => ({ f, p: presencaNoMes(f, mes, hoje, { setorAfastamento }) }))
       .filter((x): x is Pessoa => x.p !== null)
       .sort((a, b) => a.f.nome.localeCompare(b.f.nome, "pt-BR"));
     return {

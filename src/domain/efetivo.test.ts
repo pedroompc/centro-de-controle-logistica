@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fotoAtual, composicaoFolha, fotoSetorAtual, totaisEfetivoPorMes, custoMensalDaComposicao, efetivoSetorNoMes, presencaNoMes } from "./efetivo";
+import { fotoAtual, composicaoFolha, fotoSetorAtual, totaisEfetivoPorMes, custoMensalDaComposicao, efetivoSetorNoMes, presencaNoMes, ehSetorAfastamento } from "./efetivo";
 import { absenteismoPorMes } from "./absenteismo-mensal";
 import type { Funcionario, Falta } from "./types";
 
@@ -199,6 +199,18 @@ describe("presencaNoMes", () => {
     const p = pm({ status: "desligado", dataDesligamento: "2026-09-10" });
     expect(p).toMatchObject({ situacao: "saiu", saiu: "2026-09-10", desligadoNoMes: true, custoFimDoMes: 0 });
     expect(p?.custo).toBeCloseTo(1000);
+  });
+
+  it("desligado do setor INSS: afastado até sair, sem custo nem cabeça", () => {
+    const f = { status: "desligado" as const, dataDesligamento: "2026-09-15" };
+    const op = { setorAfastamento: true };
+    expect(presencaNoMes(func({ id: "1", custoMensal: 4054, ...f }), "2026-07-01", hoje, op)).toMatchObject({ situacao: "afastado", custo: 0, custoFimDoMes: 0 });
+    expect(presencaNoMes(func({ id: "1", custoMensal: 4054, ...f }), "2026-09-01", hoje, op)).toMatchObject({ situacao: "saiu", custo: 0, desligadoNoMes: true });
+    expect(presencaNoMes(func({ id: "1", custoMensal: 4054, ...f }), "2026-10-01", hoje, op)).toBeNull();
+    const [jul] = efetivoSetorNoMes([func({ id: "1", custoMensal: 4054, setorId: "s1", ...f })], [{ id: "s1", nome: "INSS" }], "2026-07-01", hoje);
+    expect(jul).toMatchObject({ ativos: 0, afastados: 1, custoAtivos: 0, custoFimDoMes: 0 });
+    expect(ehSetorAfastamento("Inss ")).toBe(true);
+    expect(ehSetorAfastamento("Motoristas")).toBe(false);
   });
 
   it("fora do mês: admitido depois, saiu antes ou desligado sem data", () => {

@@ -219,7 +219,7 @@ export default async function SetorDetalhe({
         </div>
       </Card>
 
-      <EfetivoMesAMes doSetor={doSetor} hoje={hoje} />
+      <EfetivoMesAMes doSetor={doSetor} hoje={hoje} nomeSetor={setor.nome} />
 
       {admin && (
         <Card className="mt-6 p-6">
