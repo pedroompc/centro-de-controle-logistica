@@ -25,6 +25,7 @@ import { ehSetorMotoristas } from "@/domain/motoristas";
 import { EsqueletoBI } from "./esqueleto-bi";
 import { ConteudoBISeparacao, ConteudoBIAbastecimento, ConteudoBIMotoristas, ConteudoBIRecebimento } from "./conteudos-bi";
 import type { HrefMes } from "./bi-shell";
+import { EfetivoMesAMes } from "./efetivo-mes-a-mes";
 import type { Funcionario, Setor } from "@/domain/types";
 
 const ABAS_RECEBIMENTO = [
@@ -217,6 +218,8 @@ export default async function SetorDetalhe({
           ))}
         </div>
       </Card>
+
+      <EfetivoMesAMes doSetor={doSetor} hoje={hoje} />
 
       {admin && (
         <Card className="mt-6 p-6">

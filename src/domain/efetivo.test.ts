@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fotoAtual, composicaoFolha, fotoSetorAtual, totaisEfetivoPorMes, custoMensalDaComposicao, efetivoSetorNoMes } from "./efetivo";
+import { fotoAtual, composicaoFolha, fotoSetorAtual, totaisEfetivoPorMes, custoMensalDaComposicao, efetivoSetorNoMes, presencaNoMes } from "./efetivo";
 import { absenteismoPorMes } from "./absenteismo-mensal";
 import type { Funcionario, Falta } from "./types";
 
@@ -178,5 +178,48 @@ describe("efetivoSetorNoMes", () => {
   it("separa por setor de hoje", () => {
     const linhas = ef([func({ id: "1", setorId: "s1" }), func({ id: "2", setorId: "s2" }), func({ id: "3", setorId: "s2" })]);
     expect(linhas.map((l) => [l.setor, l.ativos])).toEqual([["Motoristas", 1], ["Separação", 2]]);
+  });
+});
+
+describe("presencaNoMes", () => {
+  const hoje = "2026-11-25";
+  const pm = (f: Partial<Funcionario>, mes = "2026-09-01") => presencaNoMes(func({ id: "1", custoMensal: 3000, ...f }), mes, hoje);
+
+  it("o ano todo no setor: ativo, mês cheio, sem entrada nem saída", () => {
+    expect(pm({})).toEqual({ situacao: "ativo", custo: 3000, desligadoNoMes: false, entrou: null, saiu: null });
+  });
+
+  it("entrou no meio do mês: marca a data e paga a fração", () => {
+    const p = pm({ dataAdmissao: "2026-09-16" });
+    expect(p).toMatchObject({ situacao: "ativo", entrou: "2026-09-16", saiu: null });
+    expect(p?.custo).toBeCloseTo(1500);
+  });
+
+  it("saiu no meio do mês: situação 'saiu', marca a data e paga os dias", () => {
+    const p = pm({ status: "desligado", dataDesligamento: "2026-09-10" });
+    expect(p).toMatchObject({ situacao: "saiu", saiu: "2026-09-10", desligadoNoMes: true });
+    expect(p?.custo).toBeCloseTo(1000);
+  });
+
+  it("fora do mês: admitido depois, saiu antes ou desligado sem data", () => {
+    expect(pm({ dataAdmissao: "2026-10-01" })).toBeNull();
+    expect(pm({ status: "desligado", dataDesligamento: "2026-08-31" })).toBeNull();
+    expect(pm({ status: "desligado", dataDesligamento: null })).toBeNull();
+  });
+
+  it("a soma das pessoas bate com o total do setor no mês", () => {
+    const fs = [
+      func({ id: "1", custoMensal: 3000 }),
+      func({ id: "2", dataAdmissao: "2026-09-16", custoMensal: 3000 }),
+      func({ id: "3", status: "desligado", dataDesligamento: "2026-09-10", custoMensal: 3000 }),
+      func({ id: "4", status: "afastado" }),
+      func({ id: "5", status: "desligado", dataDesligamento: "2026-08-01" }),
+    ];
+    const [total] = efetivoSetorNoMes(fs, [{ id: "s1", nome: "Motoristas" }], "2026-09-01", hoje);
+    const ps = fs.map((f) => presencaNoMes(f, "2026-09-01", hoje)).filter((p) => p !== null);
+    expect(ps.filter((p) => p.situacao === "ativo").length).toBe(total.ativos);
+    expect(ps.filter((p) => p.situacao === "afastado").length).toBe(total.afastados);
+    expect(ps.filter((p) => p.desligadoNoMes).length).toBe(total.desligados);
+    expect(ps.reduce((t, p) => t + p.custo, 0)).toBeCloseTo(total.custoAtivos);
   });
 });

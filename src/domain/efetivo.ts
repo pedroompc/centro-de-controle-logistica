@@ -147,33 +147,62 @@ export function efetivoSetorNoMes(
   mes: string,
   hoje: string,
 ): LinhaEfetivoSetor[] {
-  const ini = mes.slice(0, 7) + "-01";
-  const fim = ultimoDiaDoMes(ini);
-  if (ini > hoje) return [];
-  const ref = hoje < fim ? hoje : fim;
-  const totalDias = diasEntre(ini, fim);
   const porSetor = new Map<string, LinhaEfetivoSetor>();
   const nome = new Map(setores.map((s) => [s.id, s.nome]));
   for (const f of funcionarios) {
     const setor = nome.get(f.setorId);
     if (!setor) continue;
-    const saida = f.status === "desligado" ? (f.dataDesligamento ?? null) : null;
-    if (f.status === "desligado" && !saida) continue;
+    const p = presencaNoMes(f, mes, hoje);
+    if (!p) continue;
     const l = porSetor.get(setor) ?? { setor, ativos: 0, afastados: 0, desligados: 0, custoAtivos: 0 };
     porSetor.set(setor, l);
-    if (saida && saida >= ini && saida <= fim) l.desligados += 1;
-    if (f.dataAdmissao > ref) continue;
-    const presente = !saida || saida >= ref;
-    if (f.status === "afastado") {
-      if (presente) l.afastados += 1;
-      continue;
-    }
-    if (presente) l.ativos += 1;
-    const de = f.dataAdmissao > ini ? f.dataAdmissao : ini;
-    const ate = saida && saida < fim ? saida : fim;
-    if (ate >= de) l.custoAtivos += (f.custoMensal * diasEntre(de, ate)) / totalDias;
+    if (p.desligadoNoMes) l.desligados += 1;
+    if (p.situacao === "ativo") l.ativos += 1;
+    if (p.situacao === "afastado") l.afastados += 1;
+    l.custoAtivos += p.custo;
   }
   return [...porSetor.values()].filter((l) => l.ativos > 0 || l.afastados > 0 || l.custoAtivos > 0);
+}
+
+/**
+ * Como uma pessoa entra no efetivo de um mês — a MESMA regra de
+ * `efetivoSetorNoMes` (que é a soma disto), para a lista de nomes de um mês
+ * bater com o total do mês.
+ *
+ *  - `situacao`: "ativo"/"afastado" = na empresa no último dia do mês (mês aberto:
+ *    hoje); "saiu" = desligado dentro do mês (paga os dias, não conta na cabeça).
+ *  - `custo`: custo mensal ATUAL × dias na empresa no mês ÷ dias do mês.
+ *  - `entrou`/`saiu`: a data, quando caiu dentro do mês.
+ *
+ * `null` = não fez parte do mês (admitido depois, saiu antes, desligado sem data,
+ * ou mês futuro).
+ */
+export interface PresencaNoMes {
+  situacao: "ativo" | "afastado" | "saiu";
+  custo: number;
+  desligadoNoMes: boolean;
+  entrou: string | null;
+  saiu: string | null;
+}
+
+export function presencaNoMes(f: Funcionario, mes: string, hoje: string): PresencaNoMes | null {
+  const ini = mes.slice(0, 7) + "-01";
+  const fim = ultimoDiaDoMes(ini);
+  if (ini > hoje) return null;
+  const ref = hoje < fim ? hoje : fim;
+  const saida = f.status === "desligado" ? (f.dataDesligamento ?? null) : null;
+  if (f.status === "desligado" && !saida) return null;
+  const desligadoNoMes = !!saida && saida >= ini && saida <= fim;
+  const entrou = f.dataAdmissao >= ini && f.dataAdmissao <= fim ? f.dataAdmissao : null;
+  const saiu = desligadoNoMes ? saida : null;
+  if (f.dataAdmissao > ref) return desligadoNoMes ? { situacao: "saiu", custo: 0, desligadoNoMes, entrou, saiu } : null;
+  const presente = !saida || saida >= ref;
+  if (f.status === "afastado") return presente ? { situacao: "afastado", custo: 0, desligadoNoMes, entrou, saiu } : null;
+  const de = f.dataAdmissao > ini ? f.dataAdmissao : ini;
+  const ate = saida && saida < fim ? saida : fim;
+  const custo = ate >= de ? (f.custoMensal * diasEntre(de, ate)) / diasEntre(ini, fim) : 0;
+  if (!presente && custo === 0 && !desligadoNoMes) return null;
+  return { situacao: presente ? "ativo" : "saiu", custo, desligadoNoMes, entrou, saiu };
 }
 
 export interface TotalEfetivoMes {
