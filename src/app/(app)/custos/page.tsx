@@ -370,11 +370,20 @@ function Totalizador({ rotulo, valor, sub, cor, extra, titulo }: { rotulo: strin
  */
 function TabelaMesAMes({ meses, acum, fatAcum, n, faixa }: { meses: MesRelatorio[]; acum: Pick<CustoGruposMes, "grupos" | "aluguel" | "totalComAluguel">; fatAcum: number; n: number; faixa: string }) {
   const pessoasDe = (c: CustoGruposMes) => GRUPOS.reduce((t, { chave }) => t + c.grupos[chave].pessoas, 0);
+  // Efetivo = só a folha salarial dos três grupos (sem fixos, variáveis nem aluguel).
+  const folhaDe = (c: Pick<CustoGruposMes, "grupos">) => GRUPOS.reduce((t, { chave }) => t + c.grupos[chave].folha, 0);
   const fechados = meses.filter((m) => m.fechado);
   const mediaPessoas = n ? fechados.reduce((t, m) => t + pessoasDe(m.custo), 0) / n : 0;
   type Linha = { rotulo: string; mes: (m: MesRelatorio) => string; acum: string; media: string; forte?: boolean; titulo?: (m: MesRelatorio) => string | undefined };
   const linhas: Linha[] = [
     { rotulo: "Funcionários", mes: (m) => pessoasDe(m.custo).toLocaleString("pt-BR"), acum: "—", media: n ? Math.round(mediaPessoas).toLocaleString("pt-BR") : "—" },
+    {
+      rotulo: "Efetivo",
+      mes: (m) => formatBRL(folhaDe(m.custo)),
+      titulo: () => "Folha salarial de todos os setores cadastrados, sem fixos, variáveis e aluguel",
+      acum: formatBRL(folhaDe(acum)),
+      media: formatBRL(folhaDe(acum) / (n || 1)),
+    },
     { rotulo: "Aluguel do galpão", mes: (m) => (m.custo.aluguel > 0 ? formatBRL(m.custo.aluguel) : "—"), acum: formatBRL(acum.aluguel), media: formatBRL(acum.aluguel / (n || 1)) },
     ...GRUPOS.map(({ chave, label }) => ({
       rotulo: label,
