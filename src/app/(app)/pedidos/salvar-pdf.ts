@@ -160,11 +160,6 @@ export async function salvarDanfePdf(numped: number, notaFiscal: number): Promis
   await salvarPdf({ url: `/pedidos/${numped}/danfe`, seletor: ".dnf", arquivo: `NF-${notaFiscal}.pdf`, layout: DANFE });
 }
 
-/** DANFEs de vários pedidos num PDF só, cada folha do DANFE numa A4. Devolve o que ficou de fora. */
-export function salvarDanfesPdfPedidos(pedidos: number[], arquivo: string): Promise<string[]> {
-  return salvarPdf({ url: `/pedidos/notas?p=${pedidos.join(",")}`, seletor: ".dnf", arquivo, layout: DANFE });
-}
-
 /** Boletos da NF do pedido em Boletos-NF-<número>.pdf, uma parcela por folha A4. */
 export async function salvarBoletosPdf(numped: number, notaFiscal: number): Promise<void> {
   await salvarPdf({ url: `/pedidos/${numped}/boletos`, seletor: ".bol", arquivo: `Boletos-NF-${notaFiscal}.pdf`, layout: BOLETO });
