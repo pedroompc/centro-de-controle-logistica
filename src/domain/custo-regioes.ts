@@ -185,6 +185,24 @@ export function baseDasRegioes(trechos: TrechoRegiao[], kmDia: Map<string, numbe
   return ORDEM_REGIOES.map((r) => base.get(r)!).filter((b) => b.notas > 0 || b.kmMedido + b.kmEstimado > 0);
 }
 
+/**
+ * Tira da venda de cada região as devoluções que ENTRARAM no período, cada uma na
+ * região da venda de origem (retira na Retira) — a mesma regra do card "Custo de
+ * entrega ÷ venda entregue", para a soma das regiões de entrega bater com a venda
+ * entregue de lá. Região só com devolução (sem venda nem km no mês) entra zerada
+ * para a soma fechar; km, notas e entregas não mudam.
+ */
+export function descontarDevolucoes(base: BaseRegiao[], devolucoes: { regiao: RegiaoCusto; valor: number }[]): BaseRegiao[] {
+  const porRegiao = new Map(base.map((b) => [b.regiao, { ...b }]));
+  for (const d of devolucoes) {
+    if (!d.valor) continue;
+    const b = porRegiao.get(d.regiao) ?? vazia(d.regiao);
+    b.valor -= d.valor;
+    porRegiao.set(d.regiao, b);
+  }
+  return ORDEM_REGIOES.filter((r) => porRegiao.has(r)).map((r) => porRegiao.get(r)!);
+}
+
 export interface CustoRegiao extends BaseRegiao {
   km: number;
   custoEntrega: number;

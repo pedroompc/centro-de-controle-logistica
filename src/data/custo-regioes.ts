@@ -1,10 +1,13 @@
 // Base do "custo para atender cada região" (Relatório geral de custos): notas,
 // peso, venda e viagens do mês por região, mais o km do rastreador.
 //
-// Venda na MESMA base do faturamento do Início (VIEW_VENDAS_RESUMO_FATURAMENTO,
-// líquida de ST/IPI/devolução na nota) — a soma das regiões bate com o
-// faturamento do mês. Nota em carga com motorista de verdade = entrega (vai
-// para a região da cidade do cliente); senão = retira.
+// Venda = a mesma "venda entregue" do card Custo de entrega ÷ venda entregue
+// (getFaturadoEntregaRetira): VIEW_VENDAS_RESUMO_FATURAMENTO líquida de ST/IPI,
+// menos as devoluções que entraram no período (VIEW_DEVOL_RESUMO_FATURAMENTO),
+// cada uma na região da venda de origem. A soma das regiões de entrega bate com a
+// venda entregue do card; com a Retira, com entrega + retira. Nota em carga com
+// motorista de verdade = entrega (vai para a região da cidade do cliente); senão
+// = retira.
 import { queryWinthor } from "@/lib/oracle/client";
 import { getRotas } from "./calendario-rotas";
 import { lerHodometroPeriodo } from "./frota-km";
@@ -12,7 +15,7 @@ import { filialIn } from "./filiais";
 import { motoristaDeEntrega } from "./regras-winthor";
 import { criarIndiceCalendario } from "@/domain/pedidos-a-faturar/calendario";
 import { mapaKmDia, normalizarPlaca } from "@/domain/frota";
-import { baseDasRegioes, regiaoDaCidade, type BaseRegiao, type TrechoRegiao } from "@/domain/custo-regioes";
+import { baseDasRegioes, descontarDevolucoes, regiaoDaCidade, type BaseRegiao, type TrechoRegiao } from "@/domain/custo-regioes";
 
 const SQL = `
 WITH v AS (
@@ -47,6 +50,29 @@ SELECT g.VIAGEM, MAX(ve.PLACA) PLACA, TO_CHAR(MIN(g.DIA), 'YYYY-MM-DD') DIA,
   LEFT JOIN PCCLIENT c ON c.CODCLI = g.CODCLI
  GROUP BY g.VIAGEM, c.MUNICENT, c.ESTENT`;
 
+// Devoluções que entraram no período, pela venda de origem — mesma consulta do
+// SQL_DEV_ENTREGA_RETIRA do card (src/data/faturamento.ts), aberta pela cidade do
+// cliente da venda para cair na região certa.
+const SQL_DEV = `
+WITH d AS (
+  SELECT v.NUMTRANSVENDA, SUM(v.VLDEVOLUCAO - (v.VLIPI + v.VLST)) VL
+    FROM VIEW_DEVOL_RESUMO_FATURAMENTO v
+   WHERE v.DTCANCEL IS NULL AND ${filialIn("v.CODFILIAL")}
+     AND v.DTENT >= TO_DATE(:ini, 'YYYY-MM-DD') AND v.DTENT < TO_DATE(:fim, 'YYYY-MM-DD') + 1
+     AND NVL(v.NUMTRANSVENDA, 0) > 0
+   GROUP BY v.NUMTRANSVENDA
+),
+g AS (
+  SELECT CASE WHEN ${motoristaDeEntrega("car.CODMOTORISTA")} THEN 1 ELSE 0 END ENTREGA, nf.CODCLI, d.VL
+    FROM d
+    LEFT JOIN PCNFSAID nf ON nf.NUMTRANSVENDA = d.NUMTRANSVENDA
+    LEFT JOIN PCCARREG car ON car.NUMCAR = nf.NUMCAR
+)
+SELECT g.ENTREGA, c.MUNICENT CIDADE, c.ESTENT UF, SUM(g.VL) VALOR
+  FROM g
+  LEFT JOIN PCCLIENT c ON c.CODCLI = g.CODCLI
+ GROUP BY g.ENTREGA, c.MUNICENT, c.ESTENT`;
+
 const num = (v: unknown) => (v == null ? 0 : Number(v));
 const str = (v: unknown) => (v == null || String(v).trim() === "" ? null : String(v).trim());
 
@@ -60,8 +86,9 @@ export interface BaseRegioesMes {
 /** Base por região de [ini, fim]; `null` se o Winthor cair. */
 export async function lerBaseRegioes(ini: string, fim: string): Promise<BaseRegioesMes | null> {
   try {
-    const [rows, rotas, hodometro] = await Promise.all([
+    const [rows, devs, rotas, hodometro] = await Promise.all([
       queryWinthor<Record<string, unknown>>(SQL, { ini, fim }),
+      queryWinthor<Record<string, unknown>>(SQL_DEV, { ini, fim }),
       getRotas(),
       lerHodometroPeriodo(ini, fim),
     ]);
@@ -85,7 +112,15 @@ export async function lerBaseRegioes(ini: string, fim: string): Promise<BaseRegi
     const viagens = new Map<string, string | null>();
     for (const t of trechos) if (t.viagem) viagens.set(t.viagem, t.placa);
     const semRastreador = [...viagens.values()].filter((p) => !rastreadas.has(normalizarPlaca(p))).length;
-    return { regioes: baseDasRegioes(trechos, kmDia, fim), viagensSemRastreador: semRastreador, viagens: viagens.size };
+    const devolucoes = devs.map((d) => ({
+      regiao: num(d.ENTREGA) === 1 ? regiaoDaCidade(str(d.CIDADE), str(d.UF), regiaoOp) : ("Retira" as const),
+      valor: num(d.VALOR),
+    }));
+    return {
+      regioes: descontarDevolucoes(baseDasRegioes(trechos, kmDia, fim), devolucoes),
+      viagensSemRastreador: semRastreador,
+      viagens: viagens.size,
+    };
   } catch (erro) {
     console.error("[custo-regioes] indisponível:", (erro as Error).message);
     return null;

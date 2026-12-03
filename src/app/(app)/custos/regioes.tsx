@@ -148,7 +148,7 @@ function indicadores(comGalpao: boolean): { rotulo: string; dica?: string; desta
     { rotulo: "Custo para atender", dica: comGalpao ? "Entrega + galpão" : "Entrega", destaque: true, valor: (c) => formatBRL(c.custo) },
     { rotulo: "Entrega", dica: "Motoristas, ajudantes e frota, pelo km rodado", valor: (c) => formatBRL(c.custoEntrega) },
     ...(comGalpao ? [{ rotulo: "Galpão", dica: "Galpão + galpão administrativo, pelas notas", valor: (c: Coluna) => formatBRL(c.custoGalpao) }] : []),
-    { rotulo: "Venda", dica: "Venda líquida (mesma base do faturamento do Início)", valor: (c) => formatBRL(c.valor) },
+    { rotulo: "Venda", dica: "Venda entregue: líquida de ST, IPI e devolução (a mesma do card Custo de entrega ÷ venda entregue)", valor: (c) => formatBRL(c.valor) },
     { rotulo: "Custo a cada R$ 100", dica: "Custo para atender ÷ venda × 100", destaque: true, valor: (c) => porCem(c.custo, c.valor) },
     { rotulo: "KM rodado", dica: "Km dos caminhões no mês (rastreador)", valor: (c) => (c.km > 0 ? num(c.km) : "—") },
     { rotulo: "Custo por km", dica: "Entrega ÷ km rodado", valor: (c) => dividir(c.custoEntrega, c.km, formatBRL) },

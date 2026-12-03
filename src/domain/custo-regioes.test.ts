@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseDasRegioes, ratearPorRegiao, regiaoDaCidade, type TrechoRegiao } from "./custo-regioes";
+import { baseDasRegioes, descontarDevolucoes, ratearPorRegiao, regiaoDaCidade, type BaseRegiao, type TrechoRegiao } from "./custo-regioes";
 
 const t = (over: Partial<TrechoRegiao>): TrechoRegiao => ({
   viagem: "V1", placa: "AAA1A11", dia: "2026-10-01", regiao: "RMR", notas: 1, peso: 100, valor: 1000, entregas: 1, ...over,
@@ -76,5 +76,29 @@ describe("ratearPorRegiao", () => {
     expect(por.RMR.custoGalpao).toBe(300);
     expect(por.Retira.custoGalpao).toBe(400);
     expect(r.reduce((s, x) => s + x.custo, 0)).toBe(1800);
+  });
+});
+
+describe("descontarDevolucoes", () => {
+  const b = (regiao: BaseRegiao["regiao"], valor: number): BaseRegiao => ({
+    regiao, notas: 10, peso: 100, valor, entregas: 5, viagens: 2, kmMedido: 300, kmEstimado: 0,
+  });
+  it("tira a devolução da venda da região de origem e mantém km, notas e entregas", () => {
+    const [rmr, ag] = descontarDevolucoes([b("RMR", 1000), b("Agreste", 500)], [
+      { regiao: "RMR", valor: 100 },
+      { regiao: "RMR", valor: 50 },
+      { regiao: "Agreste", valor: 20 },
+    ]);
+    expect(rmr).toMatchObject({ regiao: "RMR", valor: 850, notas: 10, entregas: 5, kmMedido: 300 });
+    expect(ag.valor).toBe(480);
+  });
+  it("região só com devolução entra zerada, na ordem das regiões, para a soma fechar", () => {
+    const r = descontarDevolucoes([b("Sertão", 900)], [{ regiao: "Litoral", valor: 30 }, { regiao: "Retira", valor: 10 }]);
+    expect(r.map((x) => [x.regiao, x.valor, x.kmMedido])).toEqual([["Litoral", -30, 0], ["Sertão", 900, 300], ["Retira", -10, 0]]);
+  });
+  it("não altera a base recebida", () => {
+    const base = [b("RMR", 1000)];
+    descontarDevolucoes(base, [{ regiao: "RMR", valor: 100 }]);
+    expect(base[0].valor).toBe(1000);
   });
 });
