@@ -23,7 +23,10 @@ describe("renderDanfeHtml", () => {
   });
 
   it("traz os campos do Winthor no canhoto e a placa do XML", () => {
-    expect(html).toContain("CARGA 403183 · TRANSAÇÃO 14986120 · CÓD. CLIENTE 28975 · RCA 718 · VOLUMES 15");
+    expect(html).toContain(
+      '<div class="cref"><div>NUMCAR: 403183</div><div>NUMTRANS: 14986120</div><div>CODCLI: 28975</div><div>RCA: 718</div></div>',
+    );
+    expect(html).toContain("VOLUMES 15");
     expect(html).toContain("ABC1D23"); // placa do XML tem prioridade sobre a do Winthor
     expect(html).toContain("Nº 002.495.812");
     expect(html).toContain("SÉRIE 003");

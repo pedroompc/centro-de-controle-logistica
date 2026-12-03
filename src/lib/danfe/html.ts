@@ -141,23 +141,25 @@ function qrCode(texto: string): string {
 // Canhoto (1ª folha)
 
 function canhoto(d: DanfeData, wt: DanfeWinthor): Bloco {
-  // Referências do Winthor que a expedição usa no canhoto devolvido.
+  // Referências do Winthor que a expedição usa no canhoto devolvido: carga,
+  // transação, código do cliente e do RCA num quadro próprio, em negrito.
   const refs = [
-    wt.numcar != null ? `CARGA ${wt.numcar}` : "",
-    wt.numtrans != null ? `TRANSAÇÃO ${wt.numtrans}` : "",
-    wt.codcli != null ? `CÓD. CLIENTE ${wt.codcli}` : "",
-    wt.rca != null ? `RCA ${wt.rca}` : "",
-    wt.volumes != null ? `VOLUMES ${wt.volumes}` : "",
+    wt.numcar != null ? `NUMCAR: ${wt.numcar}` : "",
+    wt.numtrans != null ? `NUMTRANS: ${wt.numtrans}` : "",
+    wt.codcli != null ? `CODCLI: ${wt.codcli}` : "",
+    wt.rca != null ? `RCA: ${wt.rca}` : "",
   ].filter(Boolean);
+  const volumes = wt.volumes != null ? `VOLUMES ${wt.volumes}` : "";
   const h = 36;
   const html = `<div class="bl canhoto" style="height:${h}pt">
 <div class="cesq">
   <div class="ln" style="height:13pt"><div class="cl" style="flex:1 1 0"><div class="rb">RECEBEMOS DE ${esc(d.emitente.nome)} OS PRODUTOS/SERVIÇOS CONSTANTES DA NOTA FISCAL ELETRÔNICA INDICADA AO LADO</div></div></div>
   <div class="ln" style="height:${h - BORDA - 13}pt">${celula({ r: "DATA DE RECEBIMENTO", w: 1.3 })}${celula({
     w: 4,
-    html: `<div class="r">IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR</div><div class="refs">${refs.map(esc).join(" · ")}</div>`,
+    html: `<div class="r">IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR</div><div class="refs">${esc(volumes)}</div>`,
   })}</div>
 </div>
+${refs.length ? `<div class="cref">${refs.map((r) => `<div>${esc(r)}</div>`).join("")}</div>` : ""}
 <div class="cnf"><div class="nfe">NF-e</div><div>Nº ${numeroNf(d.ide.numero)}</div><div>SÉRIE ${serieNf(d.ide.serie)}</div></div>
 </div>`;
   return { html: `${html}<div class="corte"></div>`, h: h + 8 };
@@ -600,6 +602,7 @@ html, body { margin: 0; background: #f1f5f9; }
 .dnf .cl + .cl { border-left: .75pt solid #000; }
 .dnf .r { font-size: 4.6pt; line-height: 1.1; white-space: nowrap; overflow: hidden; color: #222; }
 .dnf .rb { font-size: 5.2pt; font-weight: bold; line-height: 1.2; white-space: nowrap; overflow: hidden; }
+.dnf .canhoto .rb { white-space: normal; font-size: 5pt; line-height: 1.15; }
 .dnf .v { font-size: 7pt; line-height: 1.15; white-space: nowrap; overflow: hidden; min-height: 8pt; }
 .dnf .d { text-align: right; }
 .dnf .b { font-weight: bold; }
@@ -610,6 +613,8 @@ html, body { margin: 0; background: #f1f5f9; }
 .dnf .cnf { flex: none; width: 86pt; border-left: .75pt solid #000; display: flex; flex-direction: column; align-items: center; justify-content: center;
   font-size: 6.5pt; line-height: 1.3; }
 .dnf .cnf .nfe { font-size: 9pt; font-weight: bold; }
+.dnf .cref { flex: none; width: 82pt; border-left: .75pt solid #000; display: flex; flex-direction: column; justify-content: center;
+  align-items: flex-end; padding: 0 4pt; font-size: 6.5pt; line-height: 1.3; font-weight: bold; white-space: nowrap; overflow: hidden; }
 .dnf .refs { font-size: 5pt; text-align: right; white-space: nowrap; overflow: hidden; }
 .dnf .corte { flex: none; height: 3pt; margin-bottom: 2.5pt; border-bottom: .75pt dashed #000; }
 
