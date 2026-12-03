@@ -10,7 +10,7 @@ import { estadoPedidoInfo, tipoVendaInfo } from "@/domain/pedidos-consulta";
 import type { PedidoConsulta, ItemPedido } from "@/domain/pedidos-consulta";
 import { formatarFoneBR, linkWhatsApp } from "@/domain/whatsapp";
 import { carregarItensPedido } from "./actions";
-import { salvarDanfePdf, salvarBoletosPdf, salvarBoletosPdfPedidos, salvarDanfesPdfPedidos } from "./salvar-pdf";
+import { salvarDanfePdf, salvarBoletosPdf, salvarBoletosPdfPedidos } from "./salvar-pdf";
 import { baixarXmls, MAX_XML } from "./baixar-xml";
 import { imprimirRelatorio } from "@/lib/imprimir-relatorio";
 import { relatorioPedidosSelecionados } from "@/domain/pedidos-relatorio";
@@ -600,24 +600,29 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
     }
   };
 
-  // DANFEs das notas selecionadas num PDF só (cada folha do DANFE numa A4).
-  const [gerandoNotas, setGerandoNotas] = useState(false);
+  // DANFE de cada nota selecionada no seu próprio PDF (NF-<número>.pdf), um
+  // download por nota, um de cada vez. Nota com erro fica de fora e é avisada no fim.
+  const [gerandoNotas, setGerandoNotas] = useState<string | null>(null);
   const salvarNotasSelecionadas = async () => {
     if (soma.comNota.length > MAX_IMPRESSAO) {
       alert(`Selecione no máximo ${MAX_IMPRESSAO} notas por vez (marcadas: ${soma.comNota.length}).`);
       return;
     }
-    const nfs = pedidos.filter((p) => soma.comNota.includes(p.numped)).map((p) => p.notaFiscal);
-    const arquivo = nfs.length === 1 ? `NF-${nfs[0]}.pdf` : `NFs-${nfs.length}-notas.pdf`;
-    setGerandoNotas(true);
+    const notas = pedidos.filter((p) => soma.comNota.includes(p.numped) && p.notaFiscal != null);
+    const falhas: string[] = [];
     try {
-      const avisos = await salvarDanfesPdfPedidos(soma.comNota, arquivo);
-      if (avisos.length) alert(`PDF salvo. Ficaram de fora:\n${avisos.join("\n")}`);
-    } catch (err) {
-      alert((err as Error).message || "Não foi possível gerar o PDF das notas.");
+      for (const [i, p] of notas.entries()) {
+        setGerandoNotas(`${i + 1}/${notas.length}`);
+        try {
+          await salvarDanfePdf(p.numped, p.notaFiscal!);
+        } catch (err) {
+          falhas.push(`NF ${p.notaFiscal}: ${(err as Error).message || "erro ao gerar o PDF"}`);
+        }
+      }
     } finally {
-      setGerandoNotas(false);
+      setGerandoNotas(null);
     }
+    if (falhas.length) alert(`Não foi possível salvar:\n${falhas.join("\n")}`);
   };
 
   // Boletos das notas selecionadas num PDF só (uma parcela por folha A4).
@@ -957,15 +962,15 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
               <button
                 type="button"
                 onClick={salvarNotasSelecionadas}
-                disabled={gerandoNotas}
-                title={`Salva ${soma.comNota.length === 1 ? "o DANFE da nota" : `os DANFEs das ${soma.comNota.length} notas num PDF só`}, uma folha por A4${
+                disabled={gerandoNotas != null}
+                title={`Baixa ${soma.comNota.length === 1 ? "o DANFE da nota em PDF" : `o DANFE de cada uma das ${soma.comNota.length} notas, um PDF por nota`}${
                   soma.comNota.length < soma.qtd ? ` (${soma.qtd - soma.comNota.length} pedido(s) sem nota ficam de fora)` : ""}`}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1 text-xs font-bold text-[#141a4d] transition hover:bg-slate-100 disabled:opacity-60"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" /><path d="M14 3v5h5M12 11v6M9 14l3 3 3-3" />
                 </svg>
-                {gerandoNotas ? "Gerando PDF…" : soma.comNota.length === 1 ? "PDF da nota" : `PDF de ${soma.comNota.length} notas`}
+                {gerandoNotas ? `Gerando PDF ${gerandoNotas}…` : soma.comNota.length === 1 ? "PDF da nota" : `PDFs de ${soma.comNota.length} notas`}
               </button>
             )}
             {soma.comNota.length > 0 && (
