@@ -93,7 +93,9 @@ export interface LinhaEfetivoSetor {
   ativos: number;
   afastados: number;
   desligados: number;
-  custoAtivos: number; // folha dos ativos do setor
+  custoAtivos: number; // folha dos ativos do setor (no histórico: proporcional aos dias = o que foi pago no mês)
+  /** Custo mensal cheio de quem estava no setor no último dia do mês (a equipe "rodando"). */
+  custoFimDoMes: number;
 }
 
 /**
@@ -115,6 +117,7 @@ export function fotoSetorAtual(
         afastados: doSetor.filter((f) => f.status === "afastado").length,
         desligados: doSetor.filter((f) => f.status === "desligado").length,
         custoAtivos: ativos.reduce((total, f) => total + f.custoMensal, 0),
+        custoFimDoMes: ativos.reduce((total, f) => total + f.custoMensal, 0),
       };
     })
     .filter((l) => l.ativos > 0 || l.afastados > 0 || l.custoAtivos > 0);
@@ -154,9 +157,10 @@ export function efetivoSetorNoMes(
     if (!setor) continue;
     const p = presencaNoMes(f, mes, hoje);
     if (!p) continue;
-    const l = porSetor.get(setor) ?? { setor, ativos: 0, afastados: 0, desligados: 0, custoAtivos: 0 };
+    const l = porSetor.get(setor) ?? { setor, ativos: 0, afastados: 0, desligados: 0, custoAtivos: 0, custoFimDoMes: 0 };
     porSetor.set(setor, l);
     if (p.desligadoNoMes) l.desligados += 1;
+    l.custoFimDoMes += p.custoFimDoMes;
     if (p.situacao === "ativo") l.ativos += 1;
     if (p.situacao === "afastado") l.afastados += 1;
     l.custoAtivos += p.custo;
@@ -171,7 +175,9 @@ export function efetivoSetorNoMes(
  *
  *  - `situacao`: "ativo"/"afastado" = na empresa no último dia do mês (mês aberto:
  *    hoje); "saiu" = desligado dentro do mês (paga os dias, não conta na cabeça).
- *  - `custo`: custo mensal ATUAL × dias na empresa no mês ÷ dias do mês.
+ *  - `custo`: custo mensal ATUAL × dias na empresa no mês ÷ dias do mês (o pago no mês).
+ *  - `custoFimDoMes`: custo mensal cheio se estava na empresa no último dia do
+ *    mês (ativo); 0 se saiu no mês ou está afastado. É a equipe "rodando".
  *  - `entrou`/`saiu`: a data, quando caiu dentro do mês.
  *
  * `null` = não fez parte do mês (admitido depois, saiu antes, desligado sem data,
@@ -180,6 +186,7 @@ export function efetivoSetorNoMes(
 export interface PresencaNoMes {
   situacao: "ativo" | "afastado" | "saiu";
   custo: number;
+  custoFimDoMes: number;
   desligadoNoMes: boolean;
   entrou: string | null;
   saiu: string | null;
@@ -195,14 +202,14 @@ export function presencaNoMes(f: Funcionario, mes: string, hoje: string): Presen
   const desligadoNoMes = !!saida && saida >= ini && saida <= fim;
   const entrou = f.dataAdmissao >= ini && f.dataAdmissao <= fim ? f.dataAdmissao : null;
   const saiu = desligadoNoMes ? saida : null;
-  if (f.dataAdmissao > ref) return desligadoNoMes ? { situacao: "saiu", custo: 0, desligadoNoMes, entrou, saiu } : null;
+  if (f.dataAdmissao > ref) return desligadoNoMes ? { situacao: "saiu", custo: 0, custoFimDoMes: 0, desligadoNoMes, entrou, saiu } : null;
   const presente = !saida || saida >= ref;
-  if (f.status === "afastado") return presente ? { situacao: "afastado", custo: 0, desligadoNoMes, entrou, saiu } : null;
+  if (f.status === "afastado") return presente ? { situacao: "afastado", custo: 0, custoFimDoMes: 0, desligadoNoMes, entrou, saiu } : null;
   const de = f.dataAdmissao > ini ? f.dataAdmissao : ini;
   const ate = saida && saida < fim ? saida : fim;
   const custo = ate >= de ? (f.custoMensal * diasEntre(de, ate)) / diasEntre(ini, fim) : 0;
   if (!presente && custo === 0 && !desligadoNoMes) return null;
-  return { situacao: presente ? "ativo" : "saiu", custo, desligadoNoMes, entrou, saiu };
+  return { situacao: presente ? "ativo" : "saiu", custo, custoFimDoMes: presente ? f.custoMensal : 0, desligadoNoMes, entrou, saiu };
 }
 
 export interface TotalEfetivoMes {

@@ -28,7 +28,7 @@ export function EfetivoMesAMes({ doSetor, hoje }: { doSetor: Funcionario[]; hoje
       afastados: pessoas.filter((x) => x.p.situacao === "afastado").length,
       entradas: pessoas.filter((x) => x.p.entrou).length,
       saidas: pessoas.filter((x) => x.p.saiu).length,
-      folha: pessoas.reduce((t, x) => t + x.p.custo, 0),
+      folha: pessoas.reduce((t, x) => t + x.p.custoFimDoMes, 0),
     };
   });
   const semDataSaida = doSetor.filter((f) => f.status === "desligado" && !f.dataDesligamento).length;
@@ -39,7 +39,7 @@ export function EfetivoMesAMes({ doSetor, hoje }: { doSetor: Funcionario[]; hoje
         <SectionTitle>Efetivo mês a mês</SectionTitle>
         <p className="-mt-1 mb-4 max-w-3xl text-sm text-slate-500">
           Clique no mês para ver quem estava no setor. Pessoas = quem estava na empresa no último dia do mês (no mês em aberto, hoje). Folha =
-          custo mensal de hoje de cada um, proporcional aos dias no mês. O setor considerado é o atual de cada pessoa: quem foi transferido aparece
+          custo mensal cheio dessas pessoas (a equipe do fim do mês): quem saiu no meio do mês não entra, quem entrou entra com o mês cheio. O setor considerado é o atual de cada pessoa: quem foi transferido aparece
           aqui também nos meses em que estava em outro setor.
         </p>
       </div>
@@ -82,7 +82,12 @@ export function EfetivoMesAMes({ doSetor, hoje }: { doSetor: Funcionario[]; hoje
                     {p.entrou && <Selo cls="bg-emerald-50 text-emerald-700">entrou {formatDataBR(p.entrou).slice(0, 5)}</Selo>}
                     {p.saiu && <Selo cls="bg-rose-50 text-rose-700">saiu {formatDataBR(p.saiu).slice(0, 5)}</Selo>}
                     {p.situacao === "afastado" && <Selo cls="bg-slate-200 text-slate-600">afastado</Selo>}
-                    <span className="w-24 text-right tabular-nums text-slate-700">{formatBRL(p.custo)}</span>
+                    <span
+                      className={`w-24 text-right tabular-nums ${p.situacao === "ativo" ? "text-slate-700" : "text-slate-400"}`}
+                      title={p.situacao === "ativo" ? undefined : "Não entra na folha do fim do mês"}
+                    >
+                      {p.situacao === "ativo" ? formatBRL(p.custoFimDoMes) : "—"}
+                    </span>
                   </span>
                 </li>
               ))}

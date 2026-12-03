@@ -10,7 +10,7 @@ import { getResumoFaturamentoDashboard, getSerieTendencias } from "@/data/fatura
 import { getFaturadoEntregaRetira } from "@/data/faturamento";
 import { fotoSetorAtual } from "@/domain/efetivo";
 import { liquidoEntregaRetira } from "@/domain/faturamento";
-import { custoGruposDoMes, type CustoGruposMes } from "@/domain/custo-grupos";
+import { custoGruposDoMes, grupoDoSetor, type CustoGruposMes } from "@/domain/custo-grupos";
 import { hojeISO } from "@/domain/fechamento";
 import { INICIO_HISTORICO, inicioFimDoMes, mesAnterior, mesesDoPeriodo, primeiroDiaDoMes, type Periodo } from "@/domain/periodo";
 import { lerBaseRegioes, type BaseRegioesMes } from "@/data/custo-regioes";
@@ -23,6 +23,8 @@ export interface MesRelatorio {
   atendimentos: number | null; // PDVs atendidos (cliente distinto por dia)
   entregas: number | null; // entregas do BI Motoristas (cliente distinto por viagem, sem retira); null = Winthor fora
   receita: number | null; // receitas logísticas do mês (descarrego + totais do dia + diversas); null = indisponível
+  /** Custo mensal cheio da equipe no último dia do mês (mês aberto: hoje) — linha Efetivo. */
+  folhaFimDoMes: number;
   fechado: boolean;
 }
 
@@ -91,7 +93,11 @@ export async function carregarRelatorioCustos(periodo: Periodo, hoje: Date = new
   for (const l of Object.values(pessoasPorSetor)) l.sort((a, b) => b.custo - a.custo);
   const fatPorMes = new Map(serieFat.map((p) => [p.mes, p]));
 
+  // Mesmo recorte de setores dos grupos (fora só os de teste "ZZ …").
+  const somaFimDoMes = (ls: { setor: string; custoFimDoMes: number }[]) =>
+    ls.reduce((t, l) => t + (grupoDoSetor(l.setor) ? l.custoFimDoMes : 0), 0);
   const linhas: MesRelatorio[] = meses.map((mes) => {
+    const folhaFimDoMes = somaFimDoMes(mes === mesAtual ? fotoSetorAtual(funcionarios, setores) : fotos.filter((f) => f.mes === mes));
     const folha =
       mes === mesAtual
         ? folhaAtual
@@ -102,10 +108,10 @@ export async function carregarRelatorioCustos(periodo: Periodo, hoje: Date = new
       lancamentos.filter((l) => l.mes === mes),
     );
     if (mes === mesAtual) {
-      return { custo, vendaLiquida: fatAtual?.vendaLiquida ?? null, atendimentos: fatAtual?.atendimentos ?? null, entregas: entregasDo(mes), receita: receitaDo(mes), fechado: false };
+      return { custo, vendaLiquida: fatAtual?.vendaLiquida ?? null, atendimentos: fatAtual?.atendimentos ?? null, entregas: entregasDo(mes), receita: receitaDo(mes), folhaFimDoMes, fechado: false };
     }
     const f = fatPorMes.get(mes);
-    return { custo, vendaLiquida: f?.vendaLiquida ?? null, atendimentos: f?.atendimentos ?? null, entregas: entregasDo(mes), receita: receitaDo(mes), fechado: true };
+    return { custo, vendaLiquida: f?.vendaLiquida ?? null, atendimentos: f?.atendimentos ?? null, entregas: entregasDo(mes), receita: receitaDo(mes), folhaFimDoMes, fechado: true };
   });
 
   return {

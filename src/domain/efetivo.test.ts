@@ -57,7 +57,7 @@ describe("fotoSetorAtual", () => {
       setores,
     );
     const porSetor = Object.fromEntries(linhas.map((l) => [l.setor, l]));
-    expect(porSetor.Motoristas).toEqual({ setor: "Motoristas", ativos: 1, afastados: 1, desligados: 0, custoAtivos: 2000 });
+    expect(porSetor.Motoristas).toEqual({ setor: "Motoristas", ativos: 1, afastados: 1, desligados: 0, custoAtivos: 2000, custoFimDoMes: 2000 });
     expect(porSetor.Adega.custoAtivos).toBe(1500);
     expect(porSetor.Vazio).toBeUndefined(); // sem ninguém → fora
   });
@@ -186,18 +186,18 @@ describe("presencaNoMes", () => {
   const pm = (f: Partial<Funcionario>, mes = "2026-09-01") => presencaNoMes(func({ id: "1", custoMensal: 3000, ...f }), mes, hoje);
 
   it("o ano todo no setor: ativo, mês cheio, sem entrada nem saída", () => {
-    expect(pm({})).toEqual({ situacao: "ativo", custo: 3000, desligadoNoMes: false, entrou: null, saiu: null });
+    expect(pm({})).toEqual({ situacao: "ativo", custo: 3000, custoFimDoMes: 3000, desligadoNoMes: false, entrou: null, saiu: null });
   });
 
   it("entrou no meio do mês: marca a data e paga a fração", () => {
     const p = pm({ dataAdmissao: "2026-09-16" });
-    expect(p).toMatchObject({ situacao: "ativo", entrou: "2026-09-16", saiu: null });
+    expect(p).toMatchObject({ situacao: "ativo", entrou: "2026-09-16", saiu: null, custoFimDoMes: 3000 });
     expect(p?.custo).toBeCloseTo(1500);
   });
 
   it("saiu no meio do mês: situação 'saiu', marca a data e paga os dias", () => {
     const p = pm({ status: "desligado", dataDesligamento: "2026-09-10" });
-    expect(p).toMatchObject({ situacao: "saiu", saiu: "2026-09-10", desligadoNoMes: true });
+    expect(p).toMatchObject({ situacao: "saiu", saiu: "2026-09-10", desligadoNoMes: true, custoFimDoMes: 0 });
     expect(p?.custo).toBeCloseTo(1000);
   });
 
@@ -221,5 +221,7 @@ describe("presencaNoMes", () => {
     expect(ps.filter((p) => p.situacao === "afastado").length).toBe(total.afastados);
     expect(ps.filter((p) => p.desligadoNoMes).length).toBe(total.desligados);
     expect(ps.reduce((t, p) => t + p.custo, 0)).toBeCloseTo(total.custoAtivos);
+    expect(ps.reduce((t, p) => t + p.custoFimDoMes, 0)).toBeCloseTo(total.custoFimDoMes);
+    expect(total.custoFimDoMes).toBeCloseTo(6000); // só os 2 ativos no fim de setembro, mês cheio
   });
 });
