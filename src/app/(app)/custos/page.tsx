@@ -25,6 +25,9 @@ const hrefRelatorio = (p: Record<string, string>) => (Object.keys(p).length ? `/
 const paramsPeriodoDaUrl = (sp: { mes?: string; de?: string; ate?: string }): Record<string, string> =>
   sp.de && sp.ate ? { de: sp.de, ate: sp.ate } : sp.mes ? { mes: sp.mes } : {};
 
+/** Visão da tabela Mês a mês: com o aluguel do galpão, sem ele, ou sem ele e menos as receitas. */
+type VisaoMesAMes = "com" | "sem" | "sem-receitas";
+
 /** Soma uma coluna dos meses; `null` se algum mês não tem o dado. */
 const somaOuNull = (ms: MesRelatorio[], f: (m: MesRelatorio) => number | null) =>
   ms.some((m) => f(m) === null) ? null : ms.reduce((t, m) => t + (f(m) ?? 0), 0);
@@ -36,10 +39,10 @@ export default async function RelatorioCustosPage({
 }) {
   const sp = await searchParams;
   const periodo = lerPeriodo(sp);
-  // Mês a mês com ou sem o aluguel do galpão (padrão: com, como sempre foi). O
-  // período leva o filtro junto e vice-versa.
-  const semAluguel = sp.aluguel === "sem";
-  const hrefCustos = (p: Record<string, string>) => hrefRelatorio(semAluguel ? { ...p, aluguel: "sem" } : p);
+  // Visão do mês a mês (padrão: com o aluguel, como sempre foi): sem o aluguel, ou
+  // sem o aluguel e descontando as receitas. O período leva a visão junto e vice-versa.
+  const visao: VisaoMesAMes = sp.aluguel === "sem-receitas" ? "sem-receitas" : sp.aluguel === "sem" ? "sem" : "com";
+  const hrefCustos = (p: Record<string, string>) => hrefRelatorio(visao === "com" ? p : { ...p, aluguel: visao });
   const rel = await carregarRelatorioCustos(periodo);
   const doPeriodo = rel.meses.filter((m) => rel.mesesPeriodo.includes(m.custo.mes));
   const ultimo = doPeriodo[doPeriodo.length - 1];
@@ -210,13 +213,15 @@ export default async function RelatorioCustosPage({
           <div>
             <SectionTitle>Mês a mês</SectionTitle>
             <Explica>
-              Custo de cada mês e quanto ele representa do faturamento daquele mês{semAluguel ? ", sem o aluguel do galpão" : ", com o aluguel do galpão"}.
+              Custo de cada mês e quanto ele representa do faturamento daquele mês
+              {visao === "com" ? ", com o aluguel do galpão" : visao === "sem" ? ", sem o aluguel do galpão" : ", sem o aluguel do galpão e descontando as receitas"}.
             </Explica>
           </div>
-          <nav aria-label="Aluguel do galpão no mês a mês" className="inline-flex shrink-0 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-sm">
+          <nav aria-label="Visão do mês a mês" className="inline-flex shrink-0 flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-sm">
             {[
-              { rotulo: "Com aluguel do galpão", ativo: !semAluguel, href: hrefRelatorio(paramsPeriodoDaUrl(sp)) },
-              { rotulo: "Sem aluguel", ativo: semAluguel, href: hrefRelatorio({ ...paramsPeriodoDaUrl(sp), aluguel: "sem" }) },
+              { rotulo: "Com aluguel do galpão", ativo: visao === "com", href: hrefRelatorio(paramsPeriodoDaUrl(sp)) },
+              { rotulo: "Sem aluguel", ativo: visao === "sem", href: hrefRelatorio({ ...paramsPeriodoDaUrl(sp), aluguel: "sem" }) },
+              { rotulo: "Sem aluguel − receitas", ativo: visao === "sem-receitas", href: hrefRelatorio({ ...paramsPeriodoDaUrl(sp), aluguel: "sem-receitas" }) },
             ].map((b) => (
               <Link
                 key={b.rotulo}
@@ -232,7 +237,7 @@ export default async function RelatorioCustosPage({
             ))}
           </nav>
         </div>
-        <TabelaMesAMes meses={mesesTabela} acum={acumTab} fatAcum={fatAcumTab} n={fechTab.length} faixa={faixaTab} comAluguel={!semAluguel} />
+        <TabelaMesAMes meses={mesesTabela} acum={acumTab} fatAcum={fatAcumTab} n={fechTab.length} faixa={faixaTab} visao={visao} />
       </section>
 
       {rel.faturamentoMesAtualIndisponivel && (
@@ -411,18 +416,30 @@ function TabelaMesAMes({
   fatAcum,
   n,
   faixa,
-  comAluguel,
+  visao,
 }: {
   meses: MesRelatorio[];
   acum: Pick<CustoGruposMes, "grupos" | "aluguel" | "total" | "totalComAluguel">;
   fatAcum: number;
   n: number;
   faixa: string;
-  /** Liga/desliga o aluguel do galpão na linha própria, no Custo total e no Custo logístico %. */
-  comAluguel: boolean;
+  /**
+   * "com": aluguel na linha própria, no Custo total e no %; "sem": tudo sem o
+   * aluguel; "sem-receitas": sem o aluguel e o % sobre o custo líquido das receitas.
+   */
+  visao: VisaoMesAMes;
 }) {
+  const comAluguel = visao === "com";
   const totalMes = (m: MesRelatorio) => (comAluguel ? m.custo.totalComAluguel : m.custo.total);
   const totalAcum = comAluguel ? acum.totalComAluguel : acum.total;
+  // Receitas nos mesmos meses fechados do acumulado; null se algum não carregou.
+  const receitaAcum = somaOuNull(
+    meses.filter((m) => m.fechado && m.vendaLiquida !== null),
+    (m) => m.receita,
+  );
+  const liquidoMes = (m: MesRelatorio) => (m.receita === null ? null : custoLiquido(m.custo.total, m.receita));
+  const liquidoAcum = receitaAcum === null ? null : custoLiquido(acum.total, receitaAcum);
+  const comReceitas = visao === "sem-receitas";
   const pessoasDe = (c: CustoGruposMes) => GRUPOS.reduce((t, { chave }) => t + c.grupos[chave].pessoas, 0);
   const fechados = meses.filter((m) => m.fechado);
   const mediaPessoas = n ? fechados.reduce((t, m) => t + pessoasDe(m.custo), 0) / n : 0;
@@ -456,15 +473,42 @@ function TabelaMesAMes({
       acum: formatBRL(totalAcum),
       media: formatBRL(totalAcum / (n || 1)),
     },
-    { rotulo: "Faturamento", mes: (m) => brl(m.vendaLiquida), titulo: (m) => (m.fechado ? undefined : "Até hoje"), acum: formatBRL(fatAcum), media: formatBRL(fatAcum / (n || 1)) },
     {
-      rotulo: comAluguel ? "Custo logístico %" : "Custo logístico % sem aluguel",
-      forte: true,
-      mes: (m) => pct(fracao(totalMes(m), m.vendaLiquida), 2),
-      titulo: (m) => (m.fechado ? undefined : "Sobre o faturamento até hoje"),
-      acum: pct(fracao(totalAcum, fatAcum), 2),
-      media: pct(fracao(totalAcum, fatAcum), 2),
+      rotulo: "Receitas",
+      mes: (m) => brl(m.receita),
+      titulo: (m) => (m.receita === null ? "Receitas indisponíveis" : "Recebido + abonado (FOB) ao preço praticado"),
+      acum: brl(receitaAcum),
+      media: receitaAcum === null ? "—" : formatBRL(receitaAcum / (n || 1)),
     },
+    ...(comReceitas
+      ? [
+          {
+            rotulo: "Custo líquido (sem aluguel − receitas)",
+            forte: true,
+            mes: (m: MesRelatorio) => brl(liquidoMes(m)),
+            acum: brl(liquidoAcum),
+            media: liquidoAcum === null ? "—" : formatBRL(liquidoAcum / (n || 1)),
+          },
+        ]
+      : []),
+    { rotulo: "Faturamento", mes: (m) => brl(m.vendaLiquida), titulo: (m) => (m.fechado ? undefined : "Até hoje"), acum: formatBRL(fatAcum), media: formatBRL(fatAcum / (n || 1)) },
+    comReceitas
+      ? {
+          rotulo: "Custo logístico % sem aluguel, com a receita",
+          forte: true,
+          mes: (m) => pct(fracao(liquidoMes(m), m.vendaLiquida), 2),
+          titulo: (m) => (m.fechado ? undefined : "Sobre o faturamento até hoje"),
+          acum: pct(fracao(liquidoAcum, fatAcum), 2),
+          media: pct(fracao(liquidoAcum, fatAcum), 2),
+        }
+      : {
+          rotulo: comAluguel ? "Custo logístico %" : "Custo logístico % sem aluguel",
+          forte: true,
+          mes: (m) => pct(fracao(totalMes(m), m.vendaLiquida), 2),
+          titulo: (m) => (m.fechado ? undefined : "Sobre o faturamento até hoje"),
+          acum: pct(fracao(totalAcum, fatAcum), 2),
+          media: pct(fracao(totalAcum, fatAcum), 2),
+        },
   ];
   return (
     <Card className="overflow-hidden">
