@@ -494,7 +494,7 @@ function TabelaMesAMes({
     { rotulo: "Faturamento", mes: (m) => brl(m.vendaLiquida), titulo: (m) => (m.fechado ? undefined : "Até hoje"), acum: formatBRL(fatAcum), media: formatBRL(fatAcum / (n || 1)) },
     comReceitas
       ? {
-          rotulo: "Custo logístico % sem aluguel, com a receita",
+          rotulo: "Custo logístico %",
           forte: true,
           mes: (m) => pct(fracao(liquidoMes(m), m.vendaLiquida), 2),
           titulo: (m) => (m.fechado ? undefined : "Sobre o faturamento até hoje"),
@@ -502,7 +502,7 @@ function TabelaMesAMes({
           media: pct(fracao(liquidoAcum, fatAcum), 2),
         }
       : {
-          rotulo: comAluguel ? "Custo logístico %" : "Custo logístico % sem aluguel",
+          rotulo: "Custo logístico %",
           forte: true,
           mes: (m) => pct(fracao(totalMes(m), m.vendaLiquida), 2),
           titulo: (m) => (m.fechado ? undefined : "Sobre o faturamento até hoje"),
