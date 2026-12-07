@@ -8,7 +8,7 @@ import { mapCustoMensal } from "./mappers";
 import { assertAdmin } from "./auth";
 import { sincronizarEquipamentosDoMes } from "./equipamentos-sync";
 import { primeiroDiaDoMes, mesAnterior, INICIO_HISTORICO } from "@/domain/periodo";
-import { PREFIXO_FROTA } from "@/domain/frota-custo";
+import { fixosParaAbrir } from "../../scripts/coletor-frota/abrir-mes.mjs";
 import type { CustoMensal } from "@/domain/types";
 
 const COLUNAS = "id, mes, nome, tipo, valor, data";
@@ -80,29 +80,18 @@ export async function serieCustosMensais(qtdMeses = 12): Promise<CustoMesTotais[
 export async function materializarMes(mes: string): Promise<void> {
   await assertAdmin();
   const supabase = await createClient();
-  const { data: jaTem, error: e1 } = await supabase
+  // Mesma regra do coletor (que abre o mês corrente sozinho): repete os fixos
+  // manuais do mês anterior — ver scripts/coletor-frota/abrir-mes.mjs.
+  const { data: fixos, error: e1 } = await supabase
     .from("custos_mensais")
-    .select("id")
-    .eq("mes", mes)
+    .select("mes, nome, tipo, valor")
     .eq("tipo", "fixo")
-    // As linhas "Frota · …" o coletor grava sozinho: não contam como mês já materializado.
-    .not("nome", "like", `${PREFIXO_FROTA}%`)
-    .limit(1);
+    .lte("mes", mes);
   if (e1) throw new Error(e1.message);
-  if (jaTem && jaTem.length > 0) return;
-
-  const { data: fixos, error: e2 } = await supabase
-    .from("custos_fixos")
-    .select("nome, valor")
-    .eq("ativo", true);
+  const novos = fixosParaAbrir(fixos ?? [], mes);
+  if (novos.length === 0) return;
+  const { error: e2 } = await supabase.from("custos_mensais").insert(novos);
   if (e2) throw new Error(e2.message);
-  if (fixos && fixos.length > 0) {
-    const rows = fixos.map((fx) => ({
-      mes, nome: fx.nome, tipo: "fixo" as const, valor: fx.valor,
-    }));
-    const { error: e3 } = await supabase.from("custos_mensais").insert(rows);
-    if (e3) throw new Error(e3.message);
-  }
   // Equipamentos saem do cadastro (fonte única, a mesma dos BIs), não do molde.
   await sincronizarEquipamentosDoMes(supabase, mes);
   revalidatePath("/custos");

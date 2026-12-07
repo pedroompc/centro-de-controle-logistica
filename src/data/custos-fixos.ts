@@ -28,11 +28,10 @@ export async function criarCustoFixo(formData: FormData): Promise<void> {
   const { error } = await supabase.from("custos_fixos").insert({ nome, valor });
   if (error) throw new Error(error.message);
 
-  // O catálogo é só o molde; a aba Custos lê os lançamentos materializados de
-  // cada mês (custos_mensais). Sem isto, o fixo novo só apareceria nos meses
-  // abertos DEPOIS. Então já refletimos o novo fixo em todo mês ABERTO a partir
-  // do mês atual (o atual + próximos já abertos). Meses passados ficam intactos;
-  // meses futuros ainda não abertos são cobertos pelo materializarMes ao abrir.
+  // A aba Custos lê os lançamentos de cada mês (custos_mensais), e o mês novo
+  // repete os fixos do mês anterior (scripts/coletor-frota/abrir-mes.mjs). Então
+  // o fixo novo entra em todo mês ABERTO a partir do atual e, dali, segue para os
+  // meses seguintes sozinho. Meses passados ficam intactos.
   const mesAtual = primeiroDiaDoMes();
   const { data: abertos, error: eSel } = await supabase
     .from("custos_mensais")
@@ -59,15 +58,38 @@ export async function editarValorCustoFixo(formData: FormData): Promise<void> {
   const valor = valorBR(formData.get("valor"));
   if (valor === null) return;
   const supabase = await createClient();
-  const { error } = await supabase.from("custos_fixos").update({ valor }).eq("id", id);
+  const { data: fx, error } = await supabase.from("custos_fixos").update({ valor }).eq("id", id).select("nome").single();
   if (error) throw new Error(error.message);
-  revalidatePath("/custos/fixos");
+  // Vale do mês atual em diante (o próximo mês repete o atual); passado intacto.
+  const { error: eMes } = await supabase
+    .from("custos_mensais")
+    .update({ valor })
+    .eq("tipo", "fixo")
+    .eq("nome", fx.nome)
+    .gte("mes", primeiroDiaDoMes());
+  if (eMes) throw new Error(eMes.message);
+  revalidarCustos();
 }
 
 export async function encerrarCustoFixo(id: string): Promise<void> {
   await assertAdmin();
   const supabase = await createClient();
-  const { error } = await supabase.from("custos_fixos").update({ ativo: false }).eq("id", id);
+  const { data: fx, error } = await supabase.from("custos_fixos").update({ ativo: false }).eq("id", id).select("nome").single();
   if (error) throw new Error(error.message);
+  // Sai do mês atual em diante — senão o mês seguinte o repetiria. Passado intacto.
+  const { error: eMes } = await supabase
+    .from("custos_mensais")
+    .delete()
+    .eq("tipo", "fixo")
+    .eq("nome", fx.nome)
+    .gte("mes", primeiroDiaDoMes());
+  if (eMes) throw new Error(eMes.message);
+  revalidarCustos();
+}
+
+function revalidarCustos() {
   revalidatePath("/custos/fixos");
+  revalidatePath("/custos");
+  revalidatePath("/custos/lancamentos");
+  revalidatePath("/");
 }

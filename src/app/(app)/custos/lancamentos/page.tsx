@@ -28,6 +28,7 @@ import { PageHeader, Card, SectionTitle, BarList } from "@/components/ui";
 import { PeriodoNav } from "@/components/periodo-nav";
 import { isAdmin } from "@/data/auth";
 import { AbrirMesButton } from "./abrir-mes-button";
+import { mesAberto } from "../../../../../scripts/coletor-frota/abrir-mes.mjs";
 import { LancarVariavelForm } from "./lancar-variavel-form";
 import { CAMPO_VALOR, paraCampoBR } from "@/domain/formulario";
 
@@ -69,7 +70,8 @@ export default async function CustosPage({ searchParams }: { searchParams: Promi
   const fixos = lancamentos.filter((l) => l.tipo === "fixo");
   const variaveis = lancamentos.filter((l) => l.tipo === "variavel");
   const total = totalDoMes(lancamentos, salario);
-  const mesVazio = fixos.length === 0;
+  // Linhas do coletor (Frota) e de equipamento não contam: mês aberto = tem fixo manual.
+  const mesVazio = !mesAberto(lancamentos, mes);
 
   const composicao = [
     { label: "Salário", value: salario, display: formatBRL(salario) },

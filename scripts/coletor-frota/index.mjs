@@ -5,6 +5,7 @@
 //   npm run coletor:frota -- --seco    # não grava nada, só mostra o que gravaria
 //   npm run coletor:frota -- --max-janelas=5  # limita o histórico (teste)
 //   npm run coletor:frota -- --uma-vez --so=winthor  # só o custo lido do Winthor (terceiros + combustível)
+//   npm run coletor:frota -- --uma-vez --so="abrir mês"  # só a abertura do mês (fixos do mês novo)
 //
 // Ciclos (o "custo winthor" lê o contas a pagar do Winthor — precisa das DB_*):
 // - posições (a cada 10 min): hodômetro atual de cada rastreador;
@@ -24,6 +25,7 @@ import { leiturasRecentes, resumirHodometroPorDia, kmGpsPorDia, janelasHistorico
 import { linhasCustoFrota, mesesParaAtualizar, PREFIXO_FROTA } from "./custo-frota.mjs";
 import { SQL_TERCEIROS, linhasCustoTerceiros, mesesDesde, PREFIXO_TERCEIROS } from "./custo-terceiros.mjs";
 import { SQL_COMBUSTIVEL, linhasCustoCombustivel, PREFIXO_COMBUSTIVEL } from "./custo-combustivel.mjs";
+import { fixosParaAbrir, mesCorrente, linhasDeEquipamento, PREFIXO_EQUIPAMENTO } from "./abrir-mes.mjs";
 import oracledb from "oracledb";
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -261,6 +263,36 @@ async function reconciliarLinhas(rotulo, prefixo, porMes, nMeses) {
   log(`${rotulo}: ${nMeses} mês(es) conferidos, ${mudou} linha(s) alteradas`);
 }
 
+/**
+ * Abertura automática do mês (ver abrir-mes.mjs): no mês corrente ainda sem
+ * fixos manuais, repete os do mês anterior (Galpão, casas…) e grava os
+ * equipamentos do cadastro. Mês já aberto fica como está.
+ */
+async function cicloAbrirMes() {
+  const mes = mesCorrente();
+  const fixos = await lerTudo(() => dbLeitura.from("custos_mensais").select("mes, nome, tipo, valor").eq("tipo", "fixo").lte("mes", mes));
+  const novos = fixosParaAbrir(fixos, mes);
+  if (!novos.length) {
+    log(`abrir mês ${mes.slice(0, 7)}: já aberto (ou sem mês anterior com fixos)`);
+    return;
+  }
+  const { data: eq, error: eEq } = await dbLeitura.from("equipamentos").select("nome, quantidade, custo_unitario").eq("ativo", true);
+  if (eEq) throw new Error(`equipamentos: ${eEq.message}`);
+  const equipamentos = linhasDeEquipamento(
+    eq.map((r) => ({ nome: String(r.nome), quantidade: Number(r.quantidade) || 0, custoUnitario: Number(r.custo_unitario) || 0 })),
+  ).map((l) => ({ mes, nome: l.nome, tipo: "fixo", valor: l.valor }));
+  const resumo = [...novos, ...equipamentos].map((l) => `${l.nome} ${l.valor}`).join(" · ");
+  if (SECO) {
+    log(`abrir mês ${mes.slice(0, 7)} (seco): ${resumo}`);
+    return;
+  }
+  const { error: eDel } = await db.from("custos_mensais").delete().eq("mes", mes).eq("tipo", "fixo").like("nome", `${PREFIXO_EQUIPAMENTO}%`);
+  if (eDel) throw new Error(`abrir mês ${mes}: ${eDel.message}`);
+  const { error } = await db.from("custos_mensais").insert([...novos, ...equipamentos]);
+  if (error) throw new Error(`abrir mês ${mes}: ${error.message}`);
+  log(`abrir mês ${mes.slice(0, 7)}: ${novos.length + equipamentos.length} fixo(s) lançados — ${resumo}`);
+}
+
 async function laco(nome, fn, intervalo) {
   if (SO && !nome.includes(SO)) return;
   for (;;) {
@@ -315,5 +347,6 @@ await Promise.all([
   laco("histórico", cicloHistorico, INTERVALO_HISTORICO_MS),
   laco("custo frota", cicloCustoFrota, INTERVALO_HISTORICO_MS),
   laco("custo winthor (terceiros + combustível)", cicloCustoWinthor, INTERVALO_TERCEIROS_MS),
+  laco("abrir mês", cicloAbrirMes, INTERVALO_TERCEIROS_MS),
 ]);
 log("coletor encerrado");
