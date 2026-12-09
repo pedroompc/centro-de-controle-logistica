@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { carregarRelatorioCustos, type MesRelatorio, type RelatorioCustos } from "@/data/relatorio-custos";
 import { GRUPOS, ehProjetado, fracao, juntarMeses, projetarMes, somarMeses, type CustoGruposMes, type GrupoCusto } from "@/domain/custo-grupos";
 import { custoLiquido } from "@/domain/receitas-metrics";
-import { formatBRL, formatPercent } from "@/domain/format";
+import { formatBRL, formatKg, formatPercent } from "@/domain/format";
 import { formatMesAno, lerPeriodo } from "@/domain/periodo";
 import { PeriodoNav } from "@/components/periodo-nav";
 import Link from "next/link";
@@ -437,6 +437,11 @@ function TabelaMesAMes({
     meses.filter((m) => m.fechado && m.vendaLiquida !== null),
     (m) => m.receita,
   );
+  // Peso nos mesmos meses fechados do acumulado; null se algum não carregou.
+  const pesoAcum = somaOuNull(
+    meses.filter((m) => m.fechado && m.vendaLiquida !== null),
+    (m) => m.pesoFaturado,
+  );
   const liquidoMes = (m: MesRelatorio) => (m.receita === null ? null : custoLiquido(m.custo.total, m.receita));
   const liquidoAcum = receitaAcum === null ? null : custoLiquido(acum.total, receitaAcum);
   const comReceitas = visao === "sem-receitas";
@@ -492,6 +497,13 @@ function TabelaMesAMes({
         ]
       : []),
     { rotulo: "Faturamento", mes: (m) => brl(m.vendaLiquida), titulo: (m) => (m.fechado ? undefined : "Até hoje"), acum: formatBRL(fatAcum), media: formatBRL(fatAcum / (n || 1)) },
+    {
+      rotulo: "Peso faturado",
+      mes: (m) => (m.pesoFaturado === null ? "—" : formatKg(m.pesoFaturado)),
+      titulo: (m) => (m.fechado ? "Peso faturado menos a devolução vinculada (= 111)" : "Até hoje"),
+      acum: pesoAcum === null ? "—" : formatKg(pesoAcum),
+      media: pesoAcum === null ? "—" : formatKg(pesoAcum / (n || 1)),
+    },
     comReceitas
       ? {
           rotulo: "Custo logístico %",

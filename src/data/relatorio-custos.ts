@@ -20,6 +20,7 @@ import { lerEntregasMeses } from "@/data/winthor-entregas";
 export interface MesRelatorio {
   custo: CustoGruposMes;
   vendaLiquida: number | null;
+  pesoFaturado: number | null; // kg líquido da devolução vinculada (= "Peso fatur." do 111); null = Winthor fora
   atendimentos: number | null; // PDVs atendidos (cliente distinto por dia)
   entregas: number | null; // entregas do BI Motoristas (cliente distinto por viagem, sem retira); null = Winthor fora
   receita: number | null; // receitas logísticas do mês (descarrego + totais do dia + diversas); null = indisponível
@@ -108,10 +109,10 @@ export async function carregarRelatorioCustos(periodo: Periodo, hoje: Date = new
       lancamentos.filter((l) => l.mes === mes),
     );
     if (mes === mesAtual) {
-      return { custo, vendaLiquida: fatAtual?.vendaLiquida ?? null, atendimentos: fatAtual?.atendimentos ?? null, entregas: entregasDo(mes), receita: receitaDo(mes), folhaFimDoMes, fechado: false };
+      return { custo, vendaLiquida: fatAtual?.vendaLiquida ?? null, pesoFaturado: fatAtual?.pesoFaturado ?? null, atendimentos: fatAtual?.atendimentos ?? null, entregas: entregasDo(mes), receita: receitaDo(mes), folhaFimDoMes, fechado: false };
     }
     const f = fatPorMes.get(mes);
-    return { custo, vendaLiquida: f?.vendaLiquida ?? null, atendimentos: f?.atendimentos ?? null, entregas: entregasDo(mes), receita: receitaDo(mes), folhaFimDoMes, fechado: true };
+    return { custo, vendaLiquida: f?.vendaLiquida ?? null, pesoFaturado: f?.pesoFaturado ?? null, atendimentos: f?.atendimentos ?? null, entregas: entregasDo(mes), receita: receitaDo(mes), folhaFimDoMes, fechado: true };
   });
 
   return {
