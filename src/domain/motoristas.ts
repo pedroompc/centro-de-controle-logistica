@@ -212,6 +212,8 @@ export interface DevolucaoMotDia {
   tipo: TipoMotorista;
   expedidas: number;
   devolvidas: number;
+  pdvs: number; // clientes distintos no dia (PDVs atendidos)
+  pdvsDevolvidos: number; // desses, quantos tiveram devolução logística
   valorExpedido: number;
   valorDevolvido: number;
 }
@@ -257,7 +259,9 @@ export interface DevolucaoMotResumo {
   tipo: TipoMotorista;
   expedidas: number;
   devolvidas: number;
-  taxa: number | null; // fração (devolvidas ÷ expedidas)
+  pdvs: number; // PDV = cliente × dia
+  pdvsDevolvidos: number;
+  taxa: number | null; // fração (PDVs devolvidos ÷ PDVs atendidos)
   valorExpedido: number;
   valorDevolvido: number;
 }
@@ -265,6 +269,8 @@ export interface DevolucaoMotResumo {
 export interface ResumoDevolucao {
   expedidas: number;
   devolvidas: number;
+  pdvs: number;
+  pdvsDevolvidos: number;
   valorExpedido: number;
   valorDevolvido: number;
   taxa: number | null;
@@ -275,29 +281,39 @@ export function resumoDevolucao(linhas: DevolucaoMotDia[], dia: string | null = 
   const ls = dia ? linhas.filter((l) => l.dia === dia) : linhas;
   const g = new Map<number, DevolucaoMotResumo>();
   for (const l of ls) {
-    const m = g.get(l.codMotorista) ?? { codMotorista: l.codMotorista, nome: l.nome, tipo: l.tipo, expedidas: 0, devolvidas: 0, taxa: null, valorExpedido: 0, valorDevolvido: 0 };
+    const m = g.get(l.codMotorista) ?? { codMotorista: l.codMotorista, nome: l.nome, tipo: l.tipo, expedidas: 0, devolvidas: 0, pdvs: 0, pdvsDevolvidos: 0, taxa: null, valorExpedido: 0, valorDevolvido: 0 };
     m.expedidas += l.expedidas;
     m.devolvidas += l.devolvidas;
+    m.pdvs += l.pdvs ?? 0;
+    m.pdvsDevolvidos += l.pdvsDevolvidos ?? 0;
     m.valorExpedido += l.valorExpedido;
     m.valorDevolvido += l.valorDevolvido;
     g.set(l.codMotorista, m);
   }
   const porMotorista = [...g.values()]
-    .map((m) => ({ ...m, taxa: div(m.devolvidas, m.expedidas) }))
+    .map((m) => ({ ...m, taxa: div(m.pdvsDevolvidos, m.pdvs) }))
     .sort((a, b) => b.devolvidas - a.devolvidas || b.valorDevolvido - a.valorDevolvido);
-  const soma = (k: "expedidas" | "devolvidas" | "valorExpedido" | "valorDevolvido") => porMotorista.reduce((t, m) => t + m[k], 0);
-  const expedidas = soma("expedidas");
-  const devolvidas = soma("devolvidas");
-  return { expedidas, devolvidas, valorExpedido: soma("valorExpedido"), valorDevolvido: soma("valorDevolvido"), taxa: div(devolvidas, expedidas), porMotorista };
+  const soma = (k: "expedidas" | "devolvidas" | "pdvs" | "pdvsDevolvidos" | "valorExpedido" | "valorDevolvido") => porMotorista.reduce((t, m) => t + m[k], 0);
+  const pdvs = soma("pdvs");
+  const pdvsDevolvidos = soma("pdvsDevolvidos");
+  return {
+    expedidas: soma("expedidas"), devolvidas: soma("devolvidas"), pdvs, pdvsDevolvidos,
+    valorExpedido: soma("valorExpedido"), valorDevolvido: soma("valorDevolvido"), taxa: div(pdvsDevolvidos, pdvs), porMotorista,
+  };
 }
 
-export function devolucaoPorDia(linhas: DevolucaoMotDia[]): Map<string, { expedidas: number; devolvidas: number; taxa: number | null }> {
-  const m = new Map<string, { expedidas: number; devolvidas: number; taxa: number | null }>();
+type DevolucaoDia = { expedidas: number; devolvidas: number; pdvs: number; pdvsDevolvidos: number; taxa: number | null };
+
+/** Por dia: taxa = PDVs devolvidos ÷ PDVs atendidos (soma dos motoristas do dia). */
+export function devolucaoPorDia(linhas: DevolucaoMotDia[]): Map<string, DevolucaoDia> {
+  const m = new Map<string, DevolucaoDia>();
   for (const l of linhas) {
-    const d = m.get(l.dia) ?? { expedidas: 0, devolvidas: 0, taxa: null };
+    const d = m.get(l.dia) ?? { expedidas: 0, devolvidas: 0, pdvs: 0, pdvsDevolvidos: 0, taxa: null };
     d.expedidas += l.expedidas;
     d.devolvidas += l.devolvidas;
-    d.taxa = div(d.devolvidas, d.expedidas);
+    d.pdvs += l.pdvs ?? 0;
+    d.pdvsDevolvidos += l.pdvsDevolvidos ?? 0;
+    d.taxa = div(d.pdvsDevolvidos, d.pdvs);
     m.set(l.dia, d);
   }
   return m;

@@ -116,7 +116,7 @@ export function BIMotoristas({ dados, hrefMes, hrefSair, abas, cmp, visaoInicial
         {...q("devolucao")}
         rotulo={sufixo("Devolução logística")}
         valor={dev ? pct(dev.taxa, 2) : "—"}
-        sub={dev ? `${n0(dev.devolvidas)} notas · ${semCentavos(Math.round(dev.valorDevolvido))}` : "sem acesso ao Winthor"}
+        sub={dev ? `${n0(dev.pdvsDevolvidos)} de ${n0(dev.pdvs)} PDVs · ${semCentavos(Math.round(dev.valorDevolvido))}` : "sem acesso ao Winthor"}
         variacao={vq("devolucao")}
       />
     </div>
@@ -636,7 +636,7 @@ function VisaoMotoristas({ lista, periodo }: { lista: MotoristaBI[]; periodo: Pe
               t1(m.kg),
               pct(m.ocupacao, 0),
               m.km === null ? "—" : n0(m.km),
-              m.devolucao ? <span key="d" title={`${m.devolucao.devolvidas} de ${m.devolucao.expedidas} notas`}>{pct(m.devolucao.taxa, 2)}</span> : "—",
+              m.devolucao ? <span key="d" title={`${m.devolucao.pdvsDevolvidos} de ${m.devolucao.pdvs} PDVs · ${m.devolucao.devolvidas} de ${m.devolucao.expedidas} notas`}>{pct(m.devolucao.taxa, 2)}</span> : "—",
               m.cidades ? (
                 <span key="c" title={m.cidades.cidades.slice(0, 5).map((c) => `${c.cidade}: ${c.notas} notas`).join("\n")}>
                   {m.cidades.cidades.length}
@@ -699,10 +699,10 @@ function VisaoDevolucao({ dados, dia, onDia }: { dados: DadosBIMotoristas; dia: 
   return (
     <div className={`${VISAO} xl:grid-rows-[auto_minmax(26rem,1fr)]`}>
       <div className={GRADE_CARDS}>
-        <Mini rotulo={dia ? `Taxa · ${ddmm(dia)}` : "Taxa (notas)"} valor={pct(r.taxa, 2)} sub={`${n0(r.devolvidas)} de ${n0(r.expedidas)} notas faturadas`} />
+        <Mini rotulo={dia ? `Taxa · ${ddmm(dia)}` : "Taxa (PDVs)"} valor={pct(r.taxa, 2)} sub={`${n0(r.pdvsDevolvidos)} de ${n0(r.pdvs)} PDVs atendidos`} />
         <Mini rotulo="Valor devolvido" valor={semCentavos(Math.round(r.valorDevolvido))} sub={r.valorExpedido > 0 ? `${formatPercent(r.valorDevolvido / r.valorExpedido, 2)} do expedido` : undefined} />
         <Mini rotulo="Motoristas com devolução" valor={n0(r.porMotorista.filter((m) => m.devolvidas > 0).length)} sub={`de ${n0(r.porMotorista.length)}`} />
-        {!dia && pior && <Mini rotulo="Pior dia" valor={pct(pior[1].taxa, 2)} sub={`${ddmm(pior[0])} · ${n0(pior[1].devolvidas)} de ${n0(pior[1].expedidas)} notas`} onClick={() => onDia(pior[0])} />}
+        {!dia && pior && <Mini rotulo="Pior dia" valor={pct(pior[1].taxa, 2)} sub={`${ddmm(pior[0])} · ${n0(pior[1].pdvsDevolvidos)} de ${n0(pior[1].pdvs)} PDVs`} onClick={() => onDia(pior[0])} />}
       </div>
       <div className={`${DUAS_COLUNAS} xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]`}>
         <Bloco className="min-h-[22rem] xl:min-h-0" titulo="Taxa por dia de faturamento">
@@ -722,19 +722,21 @@ function VisaoDevolucao({ dados, dia, onDia }: { dados: DadosBIMotoristas; dia: 
             <BarrasTV
               altura={150}
               fmt={(v) => formatPercent(v, 1)}
-              itens={piores.map((m) => ({ chave: String(m.codMotorista), rotulo: nomeCurto(m.nome), valor: m.taxa, cor: "#e11d48", detalhe: `${m.nome} · ${m.devolvidas} de ${m.expedidas} notas` }))}
+              itens={piores.map((m) => ({ chave: String(m.codMotorista), rotulo: nomeCurto(m.nome), valor: m.taxa, cor: "#e11d48", detalhe: `${m.nome} · ${m.pdvsDevolvidos} de ${m.pdvs} PDVs` }))}
             />
           </Bloco>
           <Bloco titulo="Por motorista">
             <div className="h-full overflow-auto pr-1">
               <Tabela
-                cab={["Motorista", "Tipo", "Notas", "Devolvidas", "Taxa", "Valor devolvido"]}
-                alinhar={["l", "l", "r", "r", "r", "r"]}
+                cab={["Motorista", "Tipo", "Notas", "Devolvidas", "PDVs", "PDVs dev.", "Taxa", "Valor devolvido"]}
+                alinhar={["l", "l", "r", "r", "r", "r", "r", "r"]}
                 linhas={r.porMotorista.map((m) => [
                   m.nome,
                   <span key="t" className="text-white/50">{m.tipo ? ROT_TIPO[m.tipo] : "—"}</span>,
                   n0(m.expedidas),
                   n0(m.devolvidas),
+                  n0(m.pdvs),
+                  n0(m.pdvsDevolvidos),
                   pct(m.taxa, 2),
                   formatBRL(m.valorDevolvido),
                 ])}

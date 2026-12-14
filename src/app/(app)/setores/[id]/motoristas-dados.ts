@@ -36,7 +36,7 @@ export interface MotoristaBI extends ResumoMotorista {
   funcionarioId: string | null;
   custoPeriodo: number | null;
   custoPorEntrega: number | null;
-  devolucao: { expedidas: number; devolvidas: number; taxa: number | null; valorDevolvido: number } | null;
+  devolucao: { expedidas: number; devolvidas: number; pdvs: number; pdvsDevolvidos: number; taxa: number | null; valorDevolvido: number } | null;
   /** km das viagens dele pela telemetria (null = nenhum veículo dele rastreado). */
   km: number | null;
   /** Cidades atendidas e clientes que devolveram (logística), pelo dia faturado; null = sem dado. */
@@ -242,7 +242,7 @@ export async function carregarBIMotoristas(setor: { id: string; nome: string }, 
         funcionarioId: fid,
         custoPeriodo: custo,
         custoPorEntrega: custo !== null && m.entregas > 0 ? custo / m.entregas : null,
-        devolucao: d ? { expedidas: d.expedidas, devolvidas: d.devolvidas, taxa: d.taxa, valorDevolvido: d.valorDevolvido } : null,
+        devolucao: d ? { expedidas: d.expedidas, devolvidas: d.devolvidas, pdvs: d.pdvs, pdvsDevolvidos: d.pdvsDevolvidos, taxa: d.taxa, valorDevolvido: d.valorDevolvido } : null,
         km: kmMot.get(m.motorista) ?? null,
         cidades: cidadesPorMot?.get(m.motorista) ?? null,
       };

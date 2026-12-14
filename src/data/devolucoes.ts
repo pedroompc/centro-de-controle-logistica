@@ -167,13 +167,14 @@ const sqlVendedor = (f: FiltrosDevolucao) => `SELECT * FROM (WITH ${ctes(f)}
 ) WHERE ROWNUM <= 50`;
 
 // Devolução por motorista de entrega: expedição via carga (PCNFSAID.NUMCAR →
-// PCCARREG.CODMOTORISTA → PCEMPR.NOME), taxa = devolvidas/expedidas. Motorista
+// PCCARREG.CODMOTORISTA → PCEMPR.NOME), taxa = PDVs devolvidos ÷ PDVs atendidos
+// (PDV = cliente distinto por dia de saída, como no Início). Motorista
 // 9996 (DIALOG/pseudo) excluído. `expedidas` = NFs em carga saídas no período;
 // a devolução (valor líquido) é atribuída à carga da venda de origem.
 const sqlMotorista = (f: FiltrosDevolucao) => `
 WITH ${ctes(f)},
 vendas AS (
-  SELECT nf.NUMTRANSVENDA, nf.NUMCAR, nf.CODCLI, NVL(nf.VLTOTAL, 0) VLVENDA
+  SELECT nf.NUMTRANSVENDA, nf.NUMCAR, nf.CODCLI, TO_CHAR(nf.DTSAIDA, 'YYYYMMDD') DIA, NVL(nf.VLTOTAL, 0) VLVENDA
   FROM PCNFSAID nf
   WHERE ${filialIn("nf.CODFILIAL")} AND ${faixa("nf.DTSAIDA")}
     AND NVL(nf.NUMCAR, 0) != 0
@@ -188,12 +189,12 @@ SELECT car.CODMOTORISTA,
        MAX(emp.TIPOMOTORISTA) TIPO_MOTORISTA, -- F = da casa · T = terceirizado (PCEMPR)
        COUNT(DISTINCT v.NUMTRANSVENDA) EXPEDIDAS,
        COUNT(DISTINCT CASE WHEN devv.NUMTRANSVENDA IS NOT NULL THEN v.NUMTRANSVENDA END) DEVOLVIDAS,
-       ROUND(COUNT(DISTINCT CASE WHEN devv.NUMTRANSVENDA IS NOT NULL THEN v.NUMTRANSVENDA END) * 100
-             / NULLIF(COUNT(DISTINCT v.NUMTRANSVENDA), 0), 2) TAXA,
+       ROUND(COUNT(DISTINCT CASE WHEN devv.NUMTRANSVENDA IS NOT NULL THEN v.CODCLI || '-' || v.DIA END) * 100
+             / NULLIF(COUNT(DISTINCT v.CODCLI || '-' || v.DIA), 0), 2) TAXA, -- por PDV (cliente × dia)
        ROUND(SUM(NVL(v.VLVENDA, 0)), 2) VALOR_EXPEDIDO,
        ROUND(SUM(NVL(devv.VL_DEVOLVIDO, 0)), 2) VALOR_DEVOLVIDO,
-       COUNT(DISTINCT v.CODCLI) PDVS, -- clientes distintos atendidos no período
-       COUNT(DISTINCT CASE WHEN devv.NUMTRANSVENDA IS NOT NULL THEN v.CODCLI END) PDVS_DEVOLVIDOS
+       COUNT(DISTINCT v.CODCLI || '-' || v.DIA) PDVS, -- PDVs atendidos = cliente distinto por dia
+       COUNT(DISTINCT CASE WHEN devv.NUMTRANSVENDA IS NOT NULL THEN v.CODCLI || '-' || v.DIA END) PDVS_DEVOLVIDOS
 FROM vendas v
 JOIN PCCARREG car ON car.NUMCAR = v.NUMCAR
 LEFT JOIN PCEMPR emp ON emp.MATRICULA = car.CODMOTORISTA
@@ -695,7 +696,7 @@ export const getDevolucaoPorBairro = cache(async (
 // `porEntrega` (BI Motoristas): DIA = dia de entrega (faturada ≥ 16:00 → dia seguinte).
 const sqlMotoristaFaturamento = (porEntrega: boolean) => `
 WITH vendas AS (
-  SELECT nf.NUMTRANSVENDA, nf.NUMCAR, ${porEntrega ? diaEntrega("nf") : "TRUNC(nf.DTSAIDA)"} DIA, NVL(nf.VLTOTAL, 0) VLVENDA
+  SELECT nf.NUMTRANSVENDA, nf.NUMCAR, nf.CODCLI, ${porEntrega ? diaEntrega("nf") : "TRUNC(nf.DTSAIDA)"} DIA, NVL(nf.VLTOTAL, 0) VLVENDA
   FROM PCNFSAID nf
   WHERE ${filialIn("nf.CODFILIAL")} AND ${porEntrega ? faixaEntrega("nf") : faixa("nf.DTSAIDA")}
     AND NVL(nf.NUMCAR, 0) != 0
@@ -719,6 +720,8 @@ SELECT car.CODMOTORISTA, TO_CHAR(v.DIA, 'YYYY-MM-DD') DIA,
        MAX(emp.TIPOMOTORISTA) TIPO_MOTORISTA,
        COUNT(DISTINCT v.NUMTRANSVENDA) EXPEDIDAS,
        COUNT(DISTINCT CASE WHEN devv.NUMTRANSVENDA IS NOT NULL THEN v.NUMTRANSVENDA END) DEVOLVIDAS,
+       COUNT(DISTINCT v.CODCLI) PDVS, -- PDVs do dia (linha = motorista × dia)
+       COUNT(DISTINCT CASE WHEN devv.NUMTRANSVENDA IS NOT NULL THEN v.CODCLI END) PDVS_DEVOLVIDOS,
        ROUND(SUM(NVL(v.VLVENDA, 0)), 2) VALOR_EXPEDIDO,
        ROUND(SUM(NVL(devv.VL_DEVOLVIDO, 0)), 2) VALOR_DEVOLVIDO
 FROM vendas v
@@ -794,6 +797,7 @@ export async function getDevolucaoLogisticaPorFaturamento(ini: string, fim: stri
     nome: r.NOME ?? `Motorista ${r.CODMOTORISTA}`,
     tipo: r.TIPO_MOTORISTA === "F" || r.TIPO_MOTORISTA === "T" ? r.TIPO_MOTORISTA : null,
     expedidas: n(r.EXPEDIDAS), devolvidas: n(r.DEVOLVIDAS),
+    pdvs: n(r.PDVS), pdvsDevolvidos: n(r.PDVS_DEVOLVIDOS),
     valorExpedido: n(r.VALOR_EXPEDIDO), valorDevolvido: n(r.VALOR_DEVOLVIDO),
   }));
 }

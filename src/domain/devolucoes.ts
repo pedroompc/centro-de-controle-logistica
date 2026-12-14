@@ -51,10 +51,10 @@ export interface DevolucaoPorMotorista {
   tipo: TipoMotorista; // F = da casa · T = terceirizado · null = não informado
   expedidas: number; // notas entregues via carga
   devolvidas: number;
-  taxa: number; // % = devolvidas / expedidas (por NOTA)
+  taxa: number; // % = pdvsDevolvidos / pdvs (por PDV = cliente × dia)
   valorExpedido: number; // R$ das vendas em carga (expedidas) no período
   valorDevolvido: number;
-  pdvs: number; // clientes distintos atendidos (em carga) no período
+  pdvs: number; // PDVs atendidos (em carga) = cliente distinto por dia
   pdvsDevolvidos: number; // desses, quantos tiveram alguma devolução
 }
 

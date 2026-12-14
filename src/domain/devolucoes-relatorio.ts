@@ -124,6 +124,7 @@ export function relatorioMotoristas(
   const valor = lista.reduce((t, m) => t + m.valorDevolvido, 0);
   const faturado = lista.reduce((t, m) => t + m.valorExpedido, 0);
   const pdvsDev = lista.reduce((t, m) => t + m.pdvsDevolvidos, 0);
+  const pdvs = lista.reduce((t, m) => t + m.pdvs, 0); // PDV = cliente × dia → soma entre motoristas
   // Participação no faturado em carga de TODOS os motoristas (mesmo no PDF de um só).
   const totalGeral = motoristas.reduce((t, m) => t + m.valorExpedido, 0);
   const share = (v: number) => (totalGeral > 0 ? pct(v / totalGeral) : "—");
@@ -135,8 +136,8 @@ export function relatorioMotoristas(
     { rotulo: so != null ? "Motorista" : "Motoristas", valor: so != null ? (lista[0]?.nome ?? "—") : num(lista.length) },
     { rotulo: "Faturado", valor: formatBRL(faturado), sub: so != null ? `representa ${share(faturado)} do faturamento` : undefined },
     { rotulo: "Notas entregues", valor: num(entregas) },
-    { rotulo: "Notas devolvidas", valor: num(devolvidas), sub: entregas > 0 ? `taxa ${pct(devolvidas / entregas)}` : undefined },
-    { rotulo: "PDVs devolvidos", valor: num(pdvsDev), sub: so != null && lista[0] ? `de ${num(lista[0].pdvs)} atendidos` : undefined },
+    { rotulo: "Notas devolvidas", valor: num(devolvidas) },
+    { rotulo: "PDVs devolvidos", valor: num(pdvsDev), sub: pdvs > 0 ? `de ${num(pdvs)} atendidos · taxa ${pct(pdvsDev / pdvs)}` : undefined },
     { rotulo: "Valor devolvido", valor: formatBRL(valor), sub: so != null ? `${shareDev(valor)} da devolução` : undefined },
   ]);
 
@@ -150,7 +151,7 @@ ${lista
     (m, i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(m.nome)}</b> <span class="cod">${m.codMotorista}</span></td><td>${vinculo(m.tipo)}</td><td class="n">${formatBRL(m.valorExpedido)}</td><td class="n">${share(m.valorExpedido)}</td><td class="n">${num(m.expedidas)}</td><td class="n">${num(m.devolvidas)}</td><td class="n">${num(m.pdvsDevolvidos)}/${num(m.pdvs)}</td><td class="n ${m.taxa >= 15 ? "alto" : m.taxa >= 8 ? "medio" : ""}">${pct(m.taxa / 100)}</td><td class="n">${formatBRL(m.valorDevolvido)}</td><td class="n">${shareDev(m.valorDevolvido)}</td></tr>`,
   )
   .join("")}
-</tbody><tfoot><tr><td></td><td colspan="2">Total</td><td class="n">${formatBRL(faturado)}</td><td class="n">${share(faturado)}</td><td class="n">${num(entregas)}</td><td class="n">${num(devolvidas)}</td><td class="n">${num(pdvsDev)}</td><td class="n">${entregas > 0 ? pct(devolvidas / entregas) : "—"}</td><td class="n">${formatBRL(valor)}</td><td class="n">${shareDev(valor)}</td></tr></tfoot></table>`;
+</tbody><tfoot><tr><td></td><td colspan="2">Total</td><td class="n">${formatBRL(faturado)}</td><td class="n">${share(faturado)}</td><td class="n">${num(entregas)}</td><td class="n">${num(devolvidas)}</td><td class="n">${num(pdvsDev)}/${num(pdvs)}</td><td class="n">${pdvs > 0 ? pct(pdvsDev / pdvs) : "—"}</td><td class="n">${formatBRL(valor)}</td><td class="n">${shareDev(valor)}</td></tr></tfoot></table>`;
 
   const fichas = lista
     .filter((m) => m.devolvidas > 0 || (motivos[m.codMotorista]?.length ?? 0) > 0)

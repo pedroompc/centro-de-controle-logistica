@@ -181,7 +181,7 @@ export default function TabelaMotoristas({
         <p className="border-b border-slate-100 px-5 py-3 text-sm text-slate-500">
           Maior taxa (com 50+ notas entregues):{" "}
           <span className="font-semibold text-rose-600">{pior.nome}</span> —{" "}
-          {formatPercent(pior.taxa / 100)} ({pior.devolvidas} de {pior.expedidas}).
+          {formatPercent(pior.taxa / 100)} ({pior.pdvsDevolvidos} de {pior.pdvs} PDVs).
         </p>
       )}
       {/* Mobile: ordenação (as colunas clicáveis não existem no card) */}

@@ -68,7 +68,7 @@ describe("resumoMotoristas", () => {
     fracaoMes: 1,
     faturamentoLiquido: null,
     entregas: { viagens: [viagem("2026-10-01", 5, 100), viagem("2026-10-02", 7, 50)] },
-    devolucao: [{ dia: "2026-10-01", codMotorista: 1, nome: "A", tipo: "F", expedidas: 20, devolvidas: 1, valorExpedido: 0, valorDevolvido: 0 }],
+    devolucao: [{ dia: "2026-10-01", codMotorista: 1, nome: "A", tipo: "F", expedidas: 20, devolvidas: 1, pdvs: 20, pdvsDevolvidos: 1, valorExpedido: 0, valorDevolvido: 0 }],
     hodometro: null,
   };
 
