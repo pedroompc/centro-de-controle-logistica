@@ -5,6 +5,7 @@ import { ESTADOS_PADRAO, ESTADOS_PEDIDO, ROTULO_ESTADO } from "@/domain/pedidos-
 import type { EstadoPedido } from "@/domain/pedidos-consulta";
 import { PageHeader, Card } from "@/components/ui";
 import TabelaPedidos from "./tabela-pedidos";
+import AbasConsulta from "./abas-consulta";
 
 // Campos no padrão do app Flask: fundo cinza-claro, foco âmbar.
 const inputCls =
@@ -122,6 +123,7 @@ export default async function PedidosPage({
 
   return (
     <div>
+      <AbasConsulta atual="/pedidos" />
       <PageHeader title="Consulta de Pedidos (Rotina 335)" subtitle="Pesquisa avançada · filiais 1 e 11 · itens, DANFE e boletos · ao vivo no Winthor" />
 
       {filtro}
