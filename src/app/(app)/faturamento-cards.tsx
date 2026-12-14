@@ -1,5 +1,6 @@
 import { getResumoFaturamentoPeriodo } from "@/data/faturamento-mensal";
 import { getFaturadoEntregaRetira } from "@/data/faturamento";
+import { getResumoCoorteFaturamento, type ResumoCoorteFaturamento } from "@/data/devolucoes";
 import { lerEntregaRetira } from "@/data/telemetria";
 import type { EntregaRetira } from "@/domain/telemetria";
 import { rotuloCurto, paramsDoPeriodo, periodoAnoPassado, type Periodo } from "@/domain/periodo";
@@ -8,7 +9,7 @@ import { ComparaPeriodos, type ItemComparacao } from "@/components/compara-perio
 import { Suspense } from "react";
 import Link from "next/link";
 import {
-  taxaDevolucaoLiquida, percentualCustoLogistico, liquidoEntregaRetira, taxaDevEntregaRetira,
+  taxaDevolucao, percentualCustoLogistico, liquidoEntregaRetira,
   type ResumoFaturamento, type FaturadoEntregaRetira,
 } from "@/domain/faturamento";
 import { formatBRL, formatKg, formatPercent } from "@/domain/format";
@@ -46,9 +47,9 @@ function Linha({ label, valor }: { label: string; valor: string }) {
 
 type Medida = (r: ResumoFaturamento) => number;
 
-/** Aba Retira da página de Devoluções, no mesmo período e pela data da devolução (= o card). */
+/** Aba Retira da página de Devoluções, no mesmo período e pelo dia faturado (= o card). */
 function hrefRetira(p: Periodo): string {
-  const q = new URLSearchParams({ ...paramsDoPeriodo(p), base: "devolucao", aba: "retira" });
+  const q = new URLSearchParams({ ...paramsDoPeriodo(p), aba: "retira" });
   return `/devolucoes?${q.toString()}`;
 }
 
@@ -108,13 +109,14 @@ function BlocosEntregaRetira({ lados, nota }: { lados: LadoER[]; nota?: string }
   );
 }
 
-function DevolucaoEntregaRetira({ f, hrefRetira }: { f: FaturadoEntregaRetira; hrefRetira: string }) {
-  const t = taxaDevEntregaRetira(f);
+/** Devolução do dia faturado (coorte) pelo lado da venda; % sobre o faturado do mesmo lado. */
+function DevolucaoEntregaRetira({ f, c, hrefRetira }: { f: FaturadoEntregaRetira; c: ResumoCoorteFaturamento; hrefRetira: string }) {
+  const t = (dev: number, fat: number) => formatPercent(fat > 0 ? dev / fat : 0);
   return (
     <BlocosEntregaRetira
       lados={[
-        { lado: "entrega", valor: f.devEntrega, selo: formatPercent(t.entrega), seloTexto: "da venda líquida entrega", detalhe: `${f.notasDevEntrega.toLocaleString("pt-BR")} NFs devolvidas` },
-        { lado: "retira", valor: f.devRetira, selo: formatPercent(t.retira), seloTexto: "da venda líquida retira", detalhe: `${f.notasDevRetira.toLocaleString("pt-BR")} NFs devolvidas`, href: hrefRetira },
+        { lado: "entrega", valor: c.devEntrega, selo: t(c.devEntrega, f.entrega), seloTexto: "do faturado entrega", detalhe: `${c.nfsEntrega.toLocaleString("pt-BR")} NFs devolvidas` },
+        { lado: "retira", valor: c.devRetira, selo: t(c.devRetira, f.retira), seloTexto: "do faturado retira", detalhe: `${c.nfsRetira.toLocaleString("pt-BR")} NFs devolvidas`, href: hrefRetira },
       ]}
     />
   );
@@ -171,6 +173,26 @@ async function Chips({ atual, medida, refs, maiorEhBom, taxa = false }: { atual:
       const b = await getResumoFaturamentoPeriodo(periodo.de, periodo.ate).catch(() => null);
       const c = !b ? null : taxa ? compararTaxa(atual, medida(b), maiorEhBom) : compararPct(atual, medida(b), maiorEhBom);
       return { c, referencia: `vs ${rotuloCurto(periodo)}`, semaforo };
+    }),
+  );
+  return <ComparaPeriodos itens={itens} />;
+}
+
+/**
+ * Comparação da devolução pelo dia faturado: busca a coorte do período de
+ * referência (valor) e, para a taxa, também o faturamento dele.
+ */
+async function ChipsCoorte({ atual, refs, taxa }: { atual: number; refs: Referencia[]; taxa: boolean }) {
+  const itens: ItemComparacao[] = await Promise.all(
+    refs.map(async ({ periodo, semaforo }) => {
+      const [c, b] = await Promise.all([
+        getResumoCoorteFaturamento(periodo.de, periodo.ate).catch(() => null),
+        taxa ? getResumoFaturamentoPeriodo(periodo.de, periodo.ate).catch(() => null) : Promise.resolve(null),
+      ]);
+      const cmp = !c ? null
+        : taxa ? (b ? compararTaxa(atual, taxaDevolucao({ valorDevolucao: c.valor, vendaFaturada: b.vendaFaturada }), false) : null)
+        : compararPct(atual, c.valor, false);
+      return { c: cmp, referencia: `vs ${rotuloCurto(periodo)}`, semaforo };
     }),
   );
   return <ComparaPeriodos itens={itens} />;
@@ -260,12 +282,14 @@ export async function FaturamentoCards({
   // Dispara as comparações já (memoizadas), sem esperar por elas.
   for (const { periodo: p } of refs) {
     void getResumoFaturamentoPeriodo(p.de, p.ate).catch(() => null);
+    void getResumoCoorteFaturamento(p.de, p.ate).catch(() => null);
     void lerEntregaRetira(p.de, p.ate).catch(() => null);
   }
-  const [r, er, fer] = await Promise.all([
+  const [r, er, fer, coorte] = await Promise.all([
     getResumoFaturamentoPeriodo(periodo.de, periodo.ate),
     lerEntregaRetira(periodo.de, periodo.ate).catch(() => null),
     getFaturadoEntregaRetira(periodo.de, periodo.ate),
+    getResumoCoorteFaturamento(periodo.de, periodo.ate).catch(() => null),
   ]);
 
   if (!r) {
@@ -282,8 +306,10 @@ export async function FaturamentoCards({
     );
   }
 
-  const taxaDevol = taxaDevolucaoLiquida(r);
-  const cmp = (campo: "valorDevolucao" | "vendaLiquida" | "pesoFaturado" | "emitidas", maiorEhBom: boolean) =>
+  // Devolução pelo DIA FATURADO (= Devoluções › "Dia faturado"): das notas
+  // faturadas no período, o que voltou até hoje; taxa sobre a venda faturada.
+  const taxaDevol = coorte ? taxaDevolucao({ valorDevolucao: coorte.valor, vendaFaturada: r.vendaFaturada }) : null;
+  const cmp = (campo: "vendaLiquida" | "pesoFaturado" | "emitidas", maiorEhBom: boolean) =>
     comparacoes(r[campo], (x) => x[campo], refs, maiorEhBom);
 
   return (
@@ -304,10 +330,16 @@ export async function FaturamentoCards({
         </div>
         <StatCard
           label="Valor devolução"
-          value={formatBRL(r.valorDevolucao)}
-          hint="líquido · rotina 111"
+          value={coorte ? formatBRL(coorte.valor) : "—"}
+          hint="líquido · dia faturado"
+          title="Das notas faturadas no período, o que voltou até hoje — o período recente ainda sobe"
           accent="red"
-          extra={<>{cmp("valorDevolucao", false)}{fer && !r.foto && <DevolucaoEntregaRetira f={fer} hrefRetira={hrefRetira(periodo)} />}</>}
+          extra={coorte && (
+            <>
+              <Suspense fallback={<ChipsEsperando />}><ChipsCoorte atual={coorte.valor} refs={refs} taxa={false} /></Suspense>
+              {fer && <DevolucaoEntregaRetira f={fer} c={coorte} hrefRetira={hrefRetira(periodo)} />}
+            </>
+          )}
         />
       </div>
 
@@ -317,9 +349,10 @@ export async function FaturamentoCards({
         <StatCard label="NFs emitidas" value={`${r.emitidas}`} accent="navy" extra={cmp("emitidas", true)} />
         <StatCard
           label="Taxa de devolução"
-          value={formatPercent(taxaDevol)}
+          value={taxaDevol === null ? "—" : formatPercent(taxaDevol)}
+          title="Devolução do dia faturado ÷ venda faturada"
           accent="red"
-          extra={comparacoes(taxaDevol, taxaDevolucaoLiquida, refs, false, true)}
+          extra={taxaDevol !== null && <Suspense fallback={<ChipsEsperando />}><ChipsCoorte atual={taxaDevol} refs={refs} taxa /></Suspense>}
         />
       </div>
     </div>

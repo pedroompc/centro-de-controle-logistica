@@ -354,21 +354,43 @@ export const getNucleoDevolucao = cache(async (
 // devolvidas até hoje) SEM os filtros de motivo/setor/cidade — continua sendo a
 // âncora do mês, só que olhando pelo dia faturado. `notas` = vendas distintas que
 // voltaram (numerador da taxa por notas; o denominador são as NFs emitidas no mês).
-const sqlResumoCoorte = `WITH ${ctes({ base: "faturamento" })}
-  SELECT ROUND(SUM(VL), 2) VALOR, COUNT(DISTINCT NUMTRANSVENDA) NOTAS
+// Entrega × retira pelo lado em que a VENDA saiu (carga com motorista real =
+// entrega), como no card do Início; `NFS_*` = NFs de devolução distintas.
+const sqlResumoCoorte = `WITH ${ctes({ base: "faturamento" })},
+lado AS (
+  SELECT edf.NUMTRANSENT, edf.NUMTRANSVENDA, edf.VL,
+         CASE WHEN ${motoristaDeEntrega("car.CODMOTORISTA")} THEN 1 ELSE 0 END ENTREGA
   FROM edf
-  WHERE NUMTRANSVENDA > 0`;
+  LEFT JOIN PCNFSAID nf ON nf.NUMTRANSVENDA = edf.NUMTRANSVENDA
+  LEFT JOIN PCCARREG car ON car.NUMCAR = nf.NUMCAR
+  WHERE edf.NUMTRANSVENDA > 0
+)
+  SELECT ROUND(SUM(VL), 2) VALOR, COUNT(DISTINCT NUMTRANSVENDA) NOTAS,
+         ROUND(SUM(CASE WHEN ENTREGA = 1 THEN VL END), 2) DEV_ENTREGA,
+         ROUND(SUM(CASE WHEN ENTREGA = 0 THEN VL END), 2) DEV_RETIRA,
+         COUNT(DISTINCT CASE WHEN ENTREGA = 1 THEN NUMTRANSENT END) NFS_ENTREGA,
+         COUNT(DISTINCT CASE WHEN ENTREGA = 0 THEN NUMTRANSENT END) NFS_RETIRA
+  FROM lado`;
 
 export interface ResumoCoorteFaturamento {
   valor: number;
   notas: number;
+  /** Mesma coorte separada pelo lado da venda de origem (entrega + retira = valor). */
+  devEntrega: number;
+  devRetira: number;
+  nfsEntrega: number;
+  nfsRetira: number;
 }
 
 /** Total devolvido das notas faturadas no período (base "Dia faturado"); `null` se o Winthor cair. */
 export const getResumoCoorteFaturamento = cache(async (ini: string, fim: string): Promise<ResumoCoorteFaturamento | null> => {
   try {
-    const [r] = await queryWinthor<{ VALOR: number | null; NOTAS: number | null }>(sqlResumoCoorte, { ini, fim });
-    return { valor: n(r?.VALOR), notas: n(r?.NOTAS) };
+    const [r] = await queryWinthor<Record<string, number | null>>(sqlResumoCoorte, { ini, fim });
+    return {
+      valor: n(r?.VALOR), notas: n(r?.NOTAS),
+      devEntrega: n(r?.DEV_ENTREGA), devRetira: n(r?.DEV_RETIRA),
+      nfsEntrega: n(r?.NFS_ENTREGA), nfsRetira: n(r?.NFS_RETIRA),
+    };
   } catch (erro) {
     console.error("[devolucoes] resumo da coorte indisponível:", (erro as Error).message);
     return null;
