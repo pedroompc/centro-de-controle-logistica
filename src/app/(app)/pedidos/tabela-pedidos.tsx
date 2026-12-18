@@ -748,6 +748,7 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
                 />
               </th>
               <th className={`${th} ${fixoPed} !z-30 text-left`}>Pedido</th>
+              <th className={`${th} text-left`}>Nota</th>
               <th className={`${th} text-left`}>Data</th>
               <th className={`${th} text-center`}>Dias</th>
               <th className={`${th} text-left`}>Liberação</th>
@@ -768,7 +769,7 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
           <tbody>
             {lista.length === 0 ? (
               <tr>
-                <td colSpan={17} className="py-12 text-center text-sm text-slate-400">
+                <td colSpan={18} className="py-12 text-center text-sm text-slate-400">
                   {busca ? `Nenhum pedido para "${busca}".` : "Nenhum pedido para os filtros selecionados."}
                 </td>
               </tr>
@@ -800,6 +801,7 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
                           {p.numped}
                         </span>
                       </td>
+                      <td className={`${td} text-xs font-semibold tabular-nums text-slate-700`}>{p.notaFiscal ?? <span className="font-normal text-slate-300">—</span>}</td>
                       <td className={`${td} text-xs tabular-nums text-slate-600`}>
                         {fmtDataCurta(p.data)}
                         {p.horaPedido && <span className="ml-1 text-slate-400" title="Hora da digitação">{p.horaPedido}</span>}
@@ -858,7 +860,7 @@ export default function TabelaPedidos({ pedidos }: { pedidos: PedidoConsulta[] }
                     </tr>
                     {estaAberto && (
                       <tr className="border-b border-slate-100 bg-slate-50/60">
-                        <td colSpan={17} className="whitespace-normal p-0">
+                        <td colSpan={18} className="whitespace-normal p-0">
                           {/* Detalhe acompanha a área visível, mesmo com a tabela rolada para o lado. */}
                           <div className="sticky left-0" style={larguraVisivel ? { width: larguraVisivel } : undefined}>
                             <Detalhe pedido={p} itens={itens[p.numped]} carregando={carregando === p.numped} onCabecalho={() => setCabecalho(p)} />
